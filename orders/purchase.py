@@ -2754,6 +2754,12 @@ def show_admin_panel(bot, chat_id):
 ],
             [
                 button(
+                    "📊 آمار کلی ربات",
+                    "admin:statistics"
+                )
+            ],
+            [
+                button(
                     "📢 پنل مدیریت انتشار تبلیغات",
                     "admin:ads"
                 )
@@ -3047,6 +3053,27 @@ def handle_admin_callback(bot, callback):
         bot,
         callback
     )
+    
+    # ==================================
+    # آمار کلی ربات
+    # ==================================
+
+    if callback_data in (
+        "admin:statistics",
+        "admin:statistics:refresh"
+    ):
+
+        from admin.statistics import show_statistics
+
+        show_statistics(
+            bot,
+            chat_id,
+            force_network_refresh=(
+                callback_data == "admin:statistics:refresh"
+            )
+        )
+
+        return
 
     # پنل مدیریت
 
