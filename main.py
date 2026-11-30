@@ -611,7 +611,9 @@ def handle_message(message):
 
         command = text.split()[0].split("@")[0]
 
-        if command == "/start":
+                if command == "/start":
+
+            purchase.ensure_user(sender)
 
             show_main_menu(
                 chat_id,
