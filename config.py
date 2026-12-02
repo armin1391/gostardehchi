@@ -3,7 +3,7 @@
 # =====================================
 
 # توکن ربات بله
-ACCESS_TOKEN = "955766822:1mPMpVo9FRqUb_MLMF1J-hGc6xurXxnOSFw"
+ACCESS_TOKEN = "1977685891:Hn8E3LVle8KoH1vnt6WCl8uXrVSdgwwpMMQ"
 
 # =====================================
 # مدیران ربات
@@ -18,7 +18,7 @@ ADMIN_IDS = [
 # =====================================
 
 BOT_NAME = "گسترده‌چی"
-BOT_USERNAME = "@gostardechi_bot"
+BOT_USERNAME = "@gostardehchi_bot"
 
 # =====================================
 # تنظیمات زمانی

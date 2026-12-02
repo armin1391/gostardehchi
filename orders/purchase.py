@@ -628,7 +628,7 @@ def publish_ad_to_main_channel(bot, order):
     info_text = (
         f"سفارش شماره: #{order_id}\n"
         f"نوع: {ad_type_text}\n"
-        "وضعیت: #درحال_انجام\n\n"
+        "وضعیت: #درحال‌انجام\n\n"
         "جهت ثبت سفارش 👇\n"
         f"@{bot_username}"
     )
