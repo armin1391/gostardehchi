@@ -2735,76 +2735,76 @@ def show_admin_panel(bot, chat_id):
         chat_id,
         "⚙️ پنل مدیریت گسترده‌چی",
         reply_markup=keyboard([
+
+            [
+                button(
+                    "📢 پنل مدیریت انتشار تبلیغات",
+                    "admin:ads"
+                ),
+                button(
+                    "💳 سفارش‌های در انتظار تأیید",
+                    "admin:orders:pending"
+                )
+            ],
+
+            [
+                button(
+                    "📊 ثبت سین کانال‌ها",
+                    "admin:views:pending"
+                ),
+                button(
+                    "📢 ثبت کانال‌های در انتظار تأیید",
+                    "admin:channels:pending"
+                )
+            ],
+
             [
                 button(
                     "💰 تعیین قیمت تبلیغات",
                     "admin:prices"
-                )
-            ],
-            [
+                ),
                 button(
                     "📋 مشاهده تعرفه‌ها",
                     "admin:prices:show"
                 )
             ],
+
             [
                 button(
                     "🎁 مدیریت کدهای تخفیف",
                     "admin:discounts"
-                )
-            ],
-            [
-                button(
-                    "📊 آمار کلی ربات",
-                    "admin:statistics"
                 ),
                 button(
                     "📢 همگانی",
                     "broadcast:open"
                 )
             ],
+
             [
                 button(
                     "➕ افزودن جوین اجباری",
                     "force_join:open"
                 )
             ],
-            [
-                button(
-                    "📢 پنل مدیریت انتشار تبلیغات",
-                    "admin:ads"
-                )
-            ],
-            [
-                button(
-                    "📊 ثبت سین کانال‌ها",
-                    "admin:views:pending"
-                )
-            ],
-            [
-                button(
-                    "📢 ثبت کانال‌های در انتظار تأیید",
-                    "admin:channels:pending"
-                )
-            ],
-            [
-                button(
-                    "💳 سفارش‌های در انتظار تأیید",
-                    "admin:orders:pending"
-                )
-            ],
+
             [
                 button(
                     "⏳ پرداخت‌های انجام‌نشده",
                     "admin:withdrawals:pending"
-                )
-            ],
-            [
+                ),
                 button(
                     "✅ پرداخت‌های انجام‌شده",
                     "admin:withdrawals:paid"
                 )
+            ],
+
+            [
+                button(
+                    "📊 آمار کلی ربات",
+                    "admin:statistics"
+                )
             ]
+
         ])
     )
 
