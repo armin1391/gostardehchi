@@ -2752,10 +2752,14 @@ def show_admin_panel(bot, chat_id):
         "admin:discounts"
     )
 ],
-            [
+                        [
                 button(
                     "📊 آمار کلی ربات",
                     "admin:statistics"
+                ),
+                button(
+                    "📢 همگانی",
+                    "broadcast:open"
                 )
             ],
             [

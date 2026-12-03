@@ -6,6 +6,7 @@
 import time
 import logging
 import re
+import broadcast
 
 from api import BaleAPI
 
@@ -600,6 +601,13 @@ def handle_message(message):
     if chat_id is None or user_id is None:
         return
 
+    # =================================
+    # سیستم همگانی
+    # =================================
+
+    if broadcast.handle_message(bot, message):
+        return
+        
     text = (
         message.get("text") or ""
     ).strip()
@@ -889,6 +897,19 @@ def handle_callback(callback):
     if chat_id is None or user_id is None:
         return
 
+    # =================================
+    # سیستم همگانی
+    # =================================
+
+    if data.startswith("broadcast:"):
+
+        broadcast.handle_callback(
+            bot,
+            callback
+        )
+
+        return
+        
     # =================================
     # پیگیری سفارش‌های کاربر
     # =================================
