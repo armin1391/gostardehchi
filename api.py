@@ -221,7 +221,6 @@ class BaleAPI:
             }
         )
 
-    
     # =================================
     # دریافت پیام‌ها
     # =================================
@@ -229,13 +228,7 @@ class BaleAPI:
     def get_updates(self, offset=None, timeout=20):
 
         data = {
-            "timeout": timeout,
-
-            "allowed_updates": [
-                "message",
-                "channel_post",
-                "callback_query"
-            ]
+            "timeout": timeout
         }
 
         if offset is not None:
@@ -245,7 +238,6 @@ class BaleAPI:
             "getUpdates",
             data
         )
-
 
     # =================================
     # ارسال پیام
