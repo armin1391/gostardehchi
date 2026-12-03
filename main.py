@@ -7,6 +7,7 @@ import time
 import logging
 import re
 import broadcast
+import force_join
 
 from api import BaleAPI
 
@@ -150,13 +151,18 @@ def show_main_menu(chat_id, user_id):
 
     bot.send_message(
         chat_id,
-        "سلام! 👋\n\n"
-        "به گسترده‌چی خوش اومدی.\n\n"
-        "بازار هوشمند تبلیغات گسترده\n\n"
+        "سلام! 👋\n"
+        "\n"
+        "به گسترده‌چی خوش اومدی!\n"
+        "\n"
+        "مجموعه‌ای بزرگ از کانال‌های متنوع، همراه با تیمی حرفه‌ای، اینجاست تا مسیر تبلیغات و معرفی کسب‌وکارت رو هموارتر کنه.\n"
+        "\n"
+        "🛒 سفارش تبلیغ از بخش «خرید تبلیغات»\n"
+        "💡 اگر مشکلی داشتی، از قسمت «راهنمایی» استفاده کن.\n"
+        "\n"
         "از منوی زیر یکی از گزینه‌ها رو انتخاب کن:",
         reply_markup=main_keyboard(user_id)
     )
-
 
 # ==========================================
 # آماده‌سازی پیام برای پنل صاحب کانال
@@ -607,10 +613,17 @@ def handle_message(message):
 
     if broadcast.handle_message(bot, message):
         return
-        
+
     text = (
         message.get("text") or ""
     ).strip()
+
+    # =================================
+    # سیستم جوین اجباری
+    # =================================
+
+    if force_join.handle_message(bot, message):
+        return
 
     # =================================
     # دستور شروع
@@ -909,7 +922,21 @@ def handle_callback(callback):
         )
 
         return
-        
+
+    # =================================
+    # سیستم جوین اجباری
+    # =================================
+
+    if data.startswith("force_join:"):
+
+        handled = force_join.handle_callback(
+            bot,
+            callback
+        )
+
+        if handled:
+            return
+
     # =================================
     # پیگیری سفارش‌های کاربر
     # =================================
@@ -1262,3 +1289,4 @@ def main():
 if __name__ == "__main__":
 
     main()
+ 

@@ -2724,6 +2724,7 @@ def show_withdrawal_requests(bot, chat_id, status):
     )
 
 
+
 # ==========================================
 # پنل مدیریت
 # ==========================================
@@ -2747,12 +2748,12 @@ def show_admin_panel(bot, chat_id):
                 )
             ],
             [
-    button(
-        "🎁 مدیریت کدهای تخفیف",
-        "admin:discounts"
-    )
-],
-                        [
+                button(
+                    "🎁 مدیریت کدهای تخفیف",
+                    "admin:discounts"
+                )
+            ],
+            [
                 button(
                     "📊 آمار کلی ربات",
                     "admin:statistics"
@@ -2760,6 +2761,12 @@ def show_admin_panel(bot, chat_id):
                 button(
                     "📢 همگانی",
                     "broadcast:open"
+                )
+            ],
+            [
+                button(
+                    "➕ افزودن جوین اجباری",
+                    "force_join:open"
                 )
             ],
             [
@@ -2800,6 +2807,7 @@ def show_admin_panel(bot, chat_id):
             ]
         ])
     )
+
 
 
 # ==========================================
