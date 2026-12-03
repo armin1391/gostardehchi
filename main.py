@@ -31,6 +31,7 @@ from advertising import panel
 from advertising import cleanup
 from advertising import banner_editor
 from advertising import replies
+from advertising import post_guard
 
 # سیستم مدیریت کدهای تخفیف
 from discounts import admin as discount_admin
@@ -1124,6 +1125,25 @@ def handle_callback(callback):
 
 def handle_update(update):
 
+    # =================================
+    # پیام جدید داخل کانال
+    # =================================
+
+    channel_post = update.get("channel_post")
+
+    if channel_post:
+
+        post_guard.handle_channel_post(
+            bot,
+            channel_post
+        )
+
+        return
+
+    # =================================
+    # پیام‌های معمولی
+    # =================================
+
     message = update.get("message")
 
     if message:
@@ -1132,11 +1152,16 @@ def handle_update(update):
 
         return
 
+    # =================================
+    # دکمه‌های شیشه‌ای
+    # =================================
+
     callback = update.get("callback_query")
 
     if callback:
 
         handle_callback(callback)
+
 
 
 # =====================================
@@ -1165,6 +1190,9 @@ def main():
     logger.info("Starting GostardeChi...")
 
     init_db()
+    
+    # ساخت جدول‌های سیستم محدودیت پیام بعد از تبلیغ
+post_guard.ensure_tables()
 
     # ساخت جدول‌های موردنیاز پنل صاحب کانال
     owner_panel.ensure_tables()
