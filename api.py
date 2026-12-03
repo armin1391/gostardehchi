@@ -225,19 +225,27 @@ class BaleAPI:
     # دریافت پیام‌ها
     # =================================
 
-    def get_updates(self, offset=None, timeout=20):
+    
+def get_updates(self, offset=None, timeout=20):
 
-        data = {
-            "timeout": timeout
-        }
+    data = {
+        "timeout": timeout,
 
-        if offset is not None:
-            data["offset"] = offset
+        "allowed_updates": [
+            "message",
+            "channel_post",
+            "callback_query"
+        ]
+    }
 
-        return self.request(
-            "getUpdates",
-            data
-        )
+    if offset is not None:
+        data["offset"] = offset
+
+    return self.request(
+        "getUpdates",
+        data
+    )
+
 
     # =================================
     # ارسال پیام
