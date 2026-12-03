@@ -1181,6 +1181,7 @@ def run_cleanup():
         )
 
 
+
 # =====================================
 # اجرای ربات
 # =====================================
@@ -1190,9 +1191,9 @@ def main():
     logger.info("Starting GostardeChi...")
 
     init_db()
-    
+
     # ساخت جدول‌های سیستم محدودیت پیام بعد از تبلیغ
-post_guard.ensure_tables()
+    post_guard.ensure_tables()
 
     # ساخت جدول‌های موردنیاز پنل صاحب کانال
     owner_panel.ensure_tables()
@@ -1216,6 +1217,7 @@ post_guard.ensure_tables()
         logger.exception(
             "Initial network statistics refresh failed."
         )
+
 
     offset = None
 
