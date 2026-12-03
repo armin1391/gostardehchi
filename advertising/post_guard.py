@@ -2,11 +2,12 @@
 # ==========================================
 # GostardeChi - Post Guard
 # مدیریت پیام‌های بعد از تبلیغات پست آخر و آزاد
+# پشتیبانی از تبلیغات بازدیدی، ساعتی و شبانه
 # ==========================================
 
 import logging
-
-from datetime import datetime, timedelta
+import re
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from database.database import connect
@@ -21,6 +22,9 @@ logger = logging.getLogger("GostardeChi.PostGuard")
 # ==========================================
 
 FREE_POST_LIMIT_MINUTES = 10
+
+SUPPORTED_AD_TYPES = ("views", "hourly", "night")
+SUPPORTED_POST_TYPES = ("last", "free")
 
 try:
     LOCAL_TIMEZONE = ZoneInfo(TIMEZONE)
@@ -63,30 +67,102 @@ def ensure_tables():
         """)
 
         db.execute("""
-            CREATE INDEX IF NOT EXISTS
-            idx_post_guard_channel
+            CREATE INDEX IF NOT EXISTS idx_post_guard_channel
             ON post_guard_events(channel_id)
         """)
 
         db.commit()
 
-        logger.info(
-            "Post guard tables initialized."
-        )
+        logger.info("Post guard tables initialized.")
 
     except Exception:
 
         db.rollback()
 
-        logger.exception(
-            "Post guard table initialization failed."
-        )
+        logger.exception("Post guard table initialization failed.")
 
         raise
 
     finally:
 
         db.close()
+
+
+# ==========================================
+# نرمال‌سازی شناسه کانال
+# ==========================================
+
+def normalize_channel_identifier(value):
+
+    """تبدیل @username و لینک ble.ir به username یکسان."""
+
+    if value is None:
+        return ""
+
+    value = str(value).strip().lower()
+
+    if not value:
+        return ""
+
+    value = re.sub(r"^https?://", "", value)
+    value = re.sub(r"^www\.", "", value)
+
+    if value.startswith("ble.ir/"):
+        value = value[len("ble.ir/"):]
+
+    value = value.strip().strip("/")
+
+    if value.startswith("@"):
+        value = value[1:]
+
+    return value.strip()
+
+
+def channel_matches(ad, chat_id, chat_username):
+
+    """مقایسه شناسه عددی یا username کانال با اطلاعات ذخیره‌شده."""
+
+    numeric_id = (
+        str(chat_id).strip()
+        if chat_id is not None
+        else ""
+    )
+
+    stored_values = (
+        ad["stored_channel_id"],
+        ad["stored_channel_link"],
+        ad["stored_channel_username"],
+    )
+
+    incoming_username = normalize_channel_identifier(
+        chat_username
+    )
+
+    for stored in stored_values:
+
+        if stored is None:
+            continue
+
+        stored_text = str(stored).strip()
+
+        if not stored_text:
+            continue
+
+        # پشتیبانی از دیتابیس‌هایی که شناسه عددی ذخیره کرده‌اند.
+        if numeric_id and stored_text == numeric_id:
+            return True
+
+        stored_username = normalize_channel_identifier(
+            stored_text
+        )
+
+        if (
+            incoming_username
+            and stored_username == incoming_username
+        ):
+            return True
+
+    return False
 
 
 # ==========================================
@@ -101,7 +177,7 @@ def parse_datetime(value):
     try:
 
         result = datetime.fromisoformat(
-            str(value).replace("Z", "+00:00")
+            str(value).strip().replace("Z", "+00:00")
         )
 
         if result.tzinfo is None:
@@ -114,10 +190,10 @@ def parse_datetime(value):
             LOCAL_TIMEZONE
         )
 
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
 
-        logger.exception(
-            "Invalid published_at value: %s",
+        logger.warning(
+            "Invalid published_at value: %r",
             value
         )
 
@@ -132,33 +208,31 @@ def get_message_datetime(message):
 
     message_date = message.get("date")
 
-    if message_date is not None:
+    if message_date is None:
+        return None
 
-        try:
+    try:
 
-            from datetime import timezone
+        return datetime.fromtimestamp(
+            int(message_date),
+            tz=timezone.utc
+        ).astimezone(LOCAL_TIMEZONE)
 
-            return datetime.fromtimestamp(
-                int(message_date),
-                tz=timezone.utc
-            ).astimezone(LOCAL_TIMEZONE)
+    except (TypeError, ValueError, OverflowError, OSError):
 
-        except Exception:
+        logger.warning(
+            "Could not parse channel message date: %r",
+            message_date
+        )
 
-            logger.exception(
-                "Could not parse channel message date."
-            )
-
-    return datetime.now(
-        LOCAL_TIMEZONE
-    )
+        return None
 
 
 # ==========================================
 # دریافت تبلیغات فعال کانال
 # ==========================================
 
-def get_active_channel_ads(channel_id):
+def get_active_channel_ads(channel_id, chat_username=None):
 
     db = connect()
 
@@ -179,7 +253,11 @@ def get_active_channel_ads(channel_id):
                 o.status AS order_status,
 
                 c.owner_id,
-                c.title AS channel_title
+                c.title AS channel_title,
+
+                c.channel_id AS stored_channel_id,
+                c.channel_link AS stored_channel_link,
+                c.username AS stored_channel_username
 
             FROM order_channels AS oc
 
@@ -189,17 +267,16 @@ def get_active_channel_ads(channel_id):
             INNER JOIN channels AS c
                 ON c.id = oc.channel_id
 
-            WHERE CAST(c.channel_id AS TEXT) = ?
-
-            AND c.status = 'active'
+            WHERE c.status = 'active'
 
             AND oc.status = 'published'
 
             AND o.status = 'in_progress'
 
             AND o.ad_type IN (
+                'views',
                 'hourly',
-                'views'
+                'night'
             )
 
             AND o.post_type IN (
@@ -211,15 +288,26 @@ def get_active_channel_ads(channel_id):
 
             AND oc.published_at IS NOT NULL
 
-            ORDER BY oc.published_at DESC
+            ORDER BY
+                oc.published_at DESC,
+                oc.id DESC
 
-            """,
-            (
-                str(channel_id),
-            )
+            """
         ).fetchall()
 
-        return rows
+        # در دیتابیس فعلی channel_id معمولاً @username
+        # یا لینک ble.ir است؛ بنابراین با username
+        # موجود در channel_post هم تطبیق داده می‌شود.
+
+        return [
+            row
+            for row in rows
+            if channel_matches(
+                row,
+                channel_id,
+                chat_username
+            )
+        ]
 
     finally:
 
@@ -230,10 +318,7 @@ def get_active_channel_ads(channel_id):
 # بررسی اینکه پیام باید حذف شود یا نه
 # ==========================================
 
-def find_active_restriction(
-    message,
-    active_ads
-):
+def find_active_restriction(message, active_ads):
 
     incoming_message_id = message.get(
         "message_id"
@@ -256,9 +341,10 @@ def find_active_restriction(
         message
     )
 
-    now = datetime.now(
-        LOCAL_TIMEZONE
-    )
+    if message_datetime is None:
+
+        # بدون زمان معتبر، پیام را به‌اشتباه حذف نمی‌کنیم.
+        return None
 
     for ad in active_ads:
 
@@ -272,12 +358,14 @@ def find_active_restriction(
 
             continue
 
-        # پیام باید بعد از تبلیغ منتشر شده باشد.
+        # فقط پیام‌هایی که بعد از پیام تبلیغ منتشر شده‌اند.
 
         if incoming_message_id <= ad_message_id:
             continue
 
-        post_type = ad["post_type"]
+        post_type = str(
+            ad["post_type"] or ""
+        ).strip().lower()
 
         # ----------------------------------
         # پست آخر
@@ -285,6 +373,7 @@ def find_active_restriction(
 
         if post_type == "last":
 
+            # تا زمان تکمیل سفارش محدودیت ادامه دارد.
             return ad
 
         # ----------------------------------
@@ -307,14 +396,10 @@ def find_active_restriction(
                 )
             )
 
-            # فقط پیام‌های منتشرشده در بازه
-            # ۱۰ دقیقه اول مشمول حذف هستند.
+            # فقط زمان خود پیام ملاک است،
+            # نه زمان دریافت آپدیت.
 
-            if (
-                message_datetime >= published_at
-                and message_datetime <= deadline
-                and now <= deadline
-            ):
+            if published_at <= message_datetime <= deadline:
 
                 return ad
 
@@ -398,6 +483,8 @@ def save_event(
 
         db.commit()
 
+        return True
+
     except Exception:
 
         db.rollback()
@@ -405,6 +492,8 @@ def save_event(
         logger.exception(
             "Saving post guard event failed."
         )
+
+        return False
 
     finally:
 
@@ -461,25 +550,34 @@ def mark_notification_sent(
 
 def build_warning_text(ad):
 
-    if ad["post_type"] == "last":
+    ad_type_names = {
+        "views": "بازدیدی",
+        "hourly": "ساعتی",
+        "night": "شبانه",
+    }
+
+    ad_type = ad_type_names.get(
+        str(ad["ad_type"] or "").lower(),
+        "تبلیغ"
+    )
+
+    if str(ad["post_type"] or "").lower() == "last":
 
         return (
             "⚠️ اخطار انتشار تبلیغات\n\n"
-            "پیامی بعد از تبلیغ فعال کانال شما منتشر شد "
-            "و از کانال حذف گردید.\n\n"
-            "📌 نوع تبلیغ: پست آخر\n\n"
-            "لطفاً تا زمان تکمیل تبلیغ، "
-            "هیچ پیام دیگری در کانال منتشر نکنید.\n\n"
+            "پیامی بعد از تبلیغ فعال کانال شما منتشر شد و حذف گردید.\n\n"
+            f"📢 نوع تبلیغ: {ad_type}\n"
+            "📌 نوع پست: پست آخر\n\n"
+            "لطفاً تا زمان تکمیل سفارش، پیام دیگری در کانال منتشر نکنید.\n"
             "پس از تکمیل تبلیغ، محدودیت به‌صورت خودکار برداشته می‌شود."
         )
 
     return (
         "⚠️ اخطار انتشار تبلیغات\n\n"
-        "پیامی بعد از تبلیغ کانال شما منتشر شد "
-        "و از کانال حذف گردید.\n\n"
-        "📌 نوع تبلیغ: پست آزاد\n\n"
-        "لطفاً تا پایان ۱۰ دقیقه اول پس از انتشار تبلیغ، "
-        "پیام دیگری در کانال منتشر نکنید.\n\n"
+        "پیامی در بازه محدودیت پس از انتشار تبلیغ در کانال شما منتشر شد و حذف گردید.\n\n"
+        f"📢 نوع تبلیغ: {ad_type}\n"
+        "📌 نوع پست: پست آزاد\n\n"
+        "در پست آزاد، فقط پیام‌های ۱۰ دقیقه اول پس از انتشار تبلیغ حذف می‌شوند.\n"
         "پس از پایان این مدت، محدودیت به‌صورت خودکار برداشته می‌شود."
     )
 
@@ -498,15 +596,19 @@ def notify_channel_owner(
     owner_id = ad["owner_id"]
 
     if not owner_id:
-        return False
 
-    warning_text = build_warning_text(ad)
+        logger.warning(
+            "Owner ID missing for channel=%s",
+            channel_id
+        )
+
+        return False
 
     try:
 
         result = bot.send_message(
             owner_id,
-            warning_text
+            build_warning_text(ad)
         )
 
         if result is None or result is False:
@@ -529,8 +631,9 @@ def notify_channel_owner(
     except Exception:
 
         logger.exception(
-            "Owner notification exception | owner=%s",
-            owner_id
+            "Owner notification exception | owner=%s | channel=%s",
+            owner_id,
+            channel_id
         )
 
         return False
@@ -547,14 +650,39 @@ def handle_channel_post(bot, message):
 
     chat = message.get("chat") or {}
 
+    if not isinstance(chat, dict):
+        return False
+
     channel_id = chat.get("id")
 
-    message_id = message.get(
-        "message_id"
-    )
+    chat_username = chat.get("username")
+
+    message_id = message.get("message_id")
 
     if channel_id is None or message_id is None:
         return False
+
+    # اگر بله username را در channel_post نفرستاده باشد،
+    # فقط در همین حالت از getChat برای پیدا کردن آن استفاده می‌کنیم.
+
+    if not chat_username:
+
+        try:
+
+            chat_info, chat_error = bot.get_chat_with_error(
+                channel_id
+            )
+
+            if isinstance(chat_info, dict):
+                chat_username = chat_info.get("username")
+
+        except Exception:
+
+            logger.debug(
+                "Could not resolve channel username | channel=%s",
+                channel_id,
+                exc_info=True
+            )
 
     # ----------------------------------
     # دریافت تبلیغات فعال
@@ -563,14 +691,16 @@ def handle_channel_post(bot, message):
     try:
 
         active_ads = get_active_channel_ads(
-            channel_id
+            channel_id,
+            chat_username
         )
 
     except Exception:
 
         logger.exception(
-            "Could not load active ads | channel=%s",
-            channel_id
+            "Could not load active ads | channel=%s | username=%s",
+            channel_id,
+            chat_username
         )
 
         return False
@@ -629,28 +759,35 @@ def handle_channel_post(bot, message):
             message_id
         )
 
-        return True
+        return False
 
     if deleted is not True:
 
         logger.warning(
-            "Channel message was not deleted | channel=%s | message=%s",
+            "Channel message was not deleted | channel=%s | message=%s | result=%r",
             channel_id,
-            message_id
+            message_id,
+            deleted
         )
 
-        return True
+        return False
 
     # ----------------------------------
     # ثبت رویداد حذف
     # ----------------------------------
 
-    save_event(
+    if not save_event(
         channel_id,
         message_id,
         ad,
         notification_sent=False
-    )
+    ):
+
+        logger.error(
+            "Message deleted but event could not be saved | channel=%s | message=%s",
+            channel_id,
+            message_id
+        )
 
     # ----------------------------------
     # اخطار خصوصی به صاحب کانال
@@ -664,10 +801,12 @@ def handle_channel_post(bot, message):
     )
 
     logger.info(
-        "Post guard deleted message | channel=%s | message=%s | order=%s | type=%s",
+        "Post guard deleted message | channel=%s | username=%s | message=%s | order=%s | ad_type=%s | post_type=%s",
         channel_id,
+        chat_username,
         message_id,
         ad["order_id"],
+        ad["ad_type"],
         ad["post_type"]
     )
 
