@@ -248,22 +248,22 @@ def handle_message(bot, message):
 
     text = message.get("text")
     is_forwarded = any(
-    message.get(key)
-    for key in (
-        "forward_from",
-        "forward_from_chat",
-        "forward_from_message_id",
-        "forward_date",
-        "forward_origin",
-        "forward_sender_name"
+        message.get(key)
+        for key in (
+            "forward_from",
+            "forward_from_chat",
+            "forward_from_message_id",
+            "forward_date",
+            "forward_origin",
+            "forward_sender_name"
+        )
     )
-)
 
-is_text = (
-    isinstance(text, str)
-    and bool(text)
-    and not is_forwarded
-)
+    is_text = (
+        isinstance(text, str)
+        and bool(text)
+        and not is_forwarded
+    )
     # متن دقیقاً به شکل متن ارسال می‌شود.
     # هر نوع محتوای غیرمتنی از پیام اصلی فوروارد خواهد شد.
     if is_text:
