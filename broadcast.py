@@ -218,6 +218,7 @@ def _get_recipients(audience):
         db.close()
 
 
+
 # ==========================================
 # دریافت پیام مدیر و ساخت پیش‌نمایش
 # ==========================================
@@ -247,6 +248,7 @@ def handle_message(bot, message):
         return True
 
     text = message.get("text")
+
     is_forwarded = any(
         message.get(key)
         for key in (
@@ -264,6 +266,30 @@ def handle_message(bot, message):
         and bool(text)
         and not is_forwarded
     )
+
+    # پیش‌فرض برای پیام‌های معمولی و رسانه‌های ارسال‌شده توسط مدیر
+    source_chat_id = chat_id
+    source_message_id = message_id
+
+    # دریافت مبدأ اصلی پیام فورواردشده از کانال
+    if is_forwarded:
+        forward_from_chat = message.get("forward_from_chat") or {}
+
+        if isinstance(forward_from_chat, dict):
+            source_chat_id = forward_from_chat.get("id")
+        else:
+            source_chat_id = None
+
+        source_message_id = message.get("forward_from_message_id")
+
+        if source_chat_id is None or source_message_id is None:
+            bot.send_message(
+                chat_id,
+                "❌ اطلاعات کانال مبدأ پیام فورواردشده دریافت نشد.\n\n"
+                "لطفاً پیام را مستقیماً از کانال اصلی فوروارد کن."
+            )
+            return True
+
     # متن دقیقاً به شکل متن ارسال می‌شود.
     # هر نوع محتوای غیرمتنی از پیام اصلی فوروارد خواهد شد.
     if is_text:
@@ -290,12 +316,11 @@ def handle_message(bot, message):
         )
 
     else:
-        # برای رسانه و پیام فورواردی، خود پیام مدیر به‌عنوان پیش‌نمایش
-        # در گفتگوی مدیر فوروارد می‌شود.
+        # پیش‌نمایش از همان کانال و پیام اصلی ساخته می‌شود.
         preview_result = bot.forward_message(
             chat_id,
-            chat_id,
-            message_id
+            source_chat_id,
+            source_message_id
         )
 
         if preview_result:
@@ -341,14 +366,15 @@ def handle_message(bot, message):
 
         current.update({
             "step": "preview",
-            "source_chat_id": chat_id,
-            "source_message_id": message_id,
+            "source_chat_id": source_chat_id,
+            "source_message_id": source_message_id,
             "is_text": is_text,
             "text": text if is_text else None,
             "preview_message_id": preview_message_id
         })
 
     return True
+
 
 
 # ==========================================
