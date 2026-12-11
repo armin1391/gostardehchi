@@ -2177,6 +2177,28 @@ def delete_latest_republication(bot, record):
                 error_message=str(error)[:500]
             )
 
+    # پیام نقطه در حالت عادی در جدول پیام‌های نوبت ثبت شده است؛
+    # این بررسی از باقی ماندن نقطه در داده‌های قدیمی/ناقص جلوگیری می‌کند.
+    point_is_listed = any(
+        str(item["message_id"]) == str(point_id)
+        for item in messages
+    ) if point_id else True
+
+    if point_id and not point_is_listed:
+        try:
+            point_deleted = bot.delete_message(
+                chat_id=target,
+                message_id=int(point_id)
+            )
+            if point_deleted is not True:
+                success = False
+        except Exception:
+            success = False
+            logger.exception(
+                "Republication untracked point deletion failed | publication=%s",
+                publication_id
+            )
+
     if not success:
         return False
 
@@ -2301,20 +2323,23 @@ def publish_republication(bot, chat_id, record):
 
         if rollback_ok:
             for item in get_channel_publication_messages(publication_id):
-                update_channel_publication_message(
+                if not update_channel_publication_message(
                     item["id"],
                     status="deleted",
                     deleted_at=datetime.now().isoformat(),
                     error_message="انتشار ناقص بود و پیام پاک‌سازی شد."
+                ):
+                    rollback_ok = False
+
+            if rollback_ok:
+                rollback_ok = update_channel_publication(
+                    publication_id,
+                    status="deleted",
+                    deleted_at=datetime.now().isoformat(),
+                    point_deleted_at=datetime.now().isoformat(),
+                    banner_deleted_at=datetime.now().isoformat(),
+                    error_message=str(error)[:500]
                 )
-            update_channel_publication(
-                publication_id,
-                status="deleted",
-                deleted_at=datetime.now().isoformat(),
-                point_deleted_at=datetime.now().isoformat(),
-                banner_deleted_at=datetime.now().isoformat(),
-                error_message=str(error)[:500]
-            )
         else:
             update_channel_publication(
                 publication_id,
