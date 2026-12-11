@@ -114,7 +114,7 @@ def _save_channel_identity(channel_row_id, chat_id, username, title):
                 telegram_chat_id = ?,
                 username = ?,
                 title = ?,
-                channel_link = COALESCE(?, channel_link)
+                channel_link = ?
             WHERE id = ?
             """,
             (
@@ -326,7 +326,7 @@ def sync_channel_metadata(bot, chat):
                 telegram_chat_id = ?,
                 username = ?,
                 title = ?,
-                channel_link = COALESCE(?, channel_link)
+                channel_link = ?
             WHERE id = ?
             """,
             (
