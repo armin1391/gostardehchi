@@ -1269,10 +1269,45 @@ def ensure_counting_dot(
 
     order_channel_id = order_channel["id"]
 
-    channel_id = resolve_channel_target(
-        bot,
-        order_channel
+    # بررسی نقطه قبلی قبل از انتخاب مقصد؛ برای رکوردهای قدیمی،
+    # مقصد همان لینک قدیمی ثبت‌شده است تا پیام‌های یک تبلیغ جابه‌جا نشوند.
+    existing = get_counting_dot(
+        order_channel_id
     )
+
+    if existing and not order_channel["target_chat_id"]:
+        legacy_target = order_channel["legacy_channel_id"]
+        if not legacy_target:
+            return None
+
+        try:
+            verified, verify_error = bot.get_chat_with_error(
+                legacy_target
+            )
+        except Exception:
+            verified = None
+
+        if (
+            not isinstance(verified, dict)
+            or not verified.get("id")
+            or (
+                verified.get("type")
+                and verified.get("type") != "channel"
+            )
+        ):
+            logger.error(
+                "Legacy counting destination could not be verified | record=%s",
+                order_channel_id
+            )
+            return None
+
+        channel_id = str(verified["id"])
+
+    else:
+        channel_id = resolve_channel_target(
+            bot,
+            order_channel
+        )
 
     if not channel_id:
         logger.error(
@@ -1290,12 +1325,6 @@ def ensure_counting_dot(
             """,
             (str(channel_id), order_channel_id)
         )
-
-    # بررسی نقطه قبلی
-
-    existing = get_counting_dot(
-        order_channel_id
-    )
 
     if existing:
 
