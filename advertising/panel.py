@@ -2153,17 +2153,22 @@ def delete_latest_republication(bot, record):
             )
             if result is not True:
                 success = False
-                update_channel_publication_message(
+                if not update_channel_publication_message(
                     item["id"],
                     status="delete_failed",
                     error_message="API حذف پیام را تأیید نکرد."
-                )
+                ):
+                    logger.error(
+                        "Could not save republication delete failure | message=%s",
+                        item["id"]
+                    )
             else:
-                update_channel_publication_message(
+                if not update_channel_publication_message(
                     item["id"],
                     status="deleted",
                     deleted_at=datetime.now().isoformat()
-                )
+                ):
+                    success = False
         except Exception as error:
             success = False
             update_channel_publication_message(
@@ -2173,15 +2178,6 @@ def delete_latest_republication(bot, record):
             )
 
     if not success:
-        return False
-
-    if not update_channel_publication(
-        publication_id,
-        status="deleted",
-        deleted_at=datetime.now().isoformat(),
-        point_deleted_at=datetime.now().isoformat(),
-        banner_deleted_at=datetime.now().isoformat()
-    ):
         return False
 
     if (
@@ -2208,6 +2204,17 @@ def delete_latest_republication(bot, record):
             view_request_sent_at=datetime.now().isoformat()
         ):
             return False
+
+    # فقط بعد از حذف کامل پیام‌ها و ارسال درخواست ثبت سین،
+    # نوبت در دیتابیس حذف‌شده علامت‌گذاری می‌شود.
+    if not update_channel_publication(
+        publication_id,
+        status="deleted",
+        deleted_at=datetime.now().isoformat(),
+        point_deleted_at=datetime.now().isoformat(),
+        banner_deleted_at=datetime.now().isoformat()
+    ):
+        return False
 
     return True
 
@@ -2242,6 +2249,7 @@ def publish_republication(bot, chat_id, record):
 
     point_id = None
     banner_message_id = None
+    published = False
     try:
         point_id = get_message_id(bot.send_message(target, "."))
         if not point_id:
@@ -2277,13 +2285,8 @@ def publish_republication(bot, chat_id, record):
         ):
             raise RuntimeError("ثبت وضعیت انتشار مجدد ناموفق بود.")
 
-        send_text(
-            bot,
-            chat_id,
-            "✅ تبلیغ با موفقیت دوباره در همین کانال منتشر شد.\n\n"
-            f"📢 کانال: {record['channel_title'] or target}\n"
-            f"🔁 نوبت انتشار: #{publication_id}"
-        )
+        published = True
+
     except Exception as error:
         logger.exception("Republication failed | publication=%s", publication_id)
         rollback_ok = True
@@ -2324,6 +2327,23 @@ def publish_republication(bot, chat_id, record):
             chat_id,
             "❌ انتشار مجدد کامل نشد؛ وضعیت پیام‌های ارسال‌شده ثبت شد."
         )
+        return
+
+    # خطای ارسال پیام اطلاع‌رسانی نباید انتشار موفق را rollback کند.
+    if published:
+        try:
+            send_text(
+                bot,
+                chat_id,
+                "✅ تبلیغ با موفقیت دوباره در همین کانال منتشر شد.\n\n"
+                f"📢 کانال: {record['channel_title'] or target}\n"
+                f"🔁 نوبت انتشار: #{publication_id}"
+            )
+        except Exception:
+            logger.exception(
+                "Republication succeeded but admin notification failed | publication=%s",
+                publication_id
+            )
 
 
 # ==========================================
