@@ -266,7 +266,7 @@ def show_channel_detail(bot, chat_id, message_id, channel_id):
         f"👥 اعضا: {persian_number(channel['members'] or 0)}\n"
         f"👁 میانگین بازدید: {persian_number(channel['average_views'] or 0)}\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        f"💰 درآمد این هفته: {persian_number(format(weekly_income, \",\"))} تومان\n"
+        f"💰 درآمد این هفته: {persian_number(weekly_income)} تومان\n"
         f"📊 سین این هفته: {persian_number(weekly_views)}\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"📦 ظرفیت روزانه: {persian_number(daily_limit)}\n"
