@@ -2083,7 +2083,7 @@ def show_republication_options(bot, chat_id, order_id, channel_id):
         text += "\n✅ تبلیغ از این کانال حذف شده است."
         buttons.append([button(
             "🔁 انتشار مجدد در همین کانال",
-            f"adpanel:repub_confirm:{record['id']}"
+            f"adpanel:repub_ask:{record['id']}"
         )])
 
     buttons.append([button("🔙 بازگشت", f"adpanel:publish:{order_id}")])
@@ -3539,6 +3539,23 @@ def handle_callback(bot, callback):
                 [[
                     button("✅ بله، منتشر کن", f"adpanel:repub_confirm:{record_id}"),
                     button("❌ خیر", f"adpanel:repub_cancel:{record_id}")
+                ]]
+            )
+            return
+
+        if len(parts) == 3 and parts[1] == "repub_ask":
+            record = get_order_channel_by_id(int(parts[2]))
+            if not record:
+                send_text(bot, chat_id, "❌ اطلاعات کانال پیدا نشد.")
+                return
+            send_text(
+                bot,
+                chat_id,
+                "این تبلیغ قبلاً در این کانال منتشر شده و اکنون حذف شده است. "
+                "آیا از انتشار مجدد آن مطمئن هستید؟",
+                [[
+                    button("✅ بله، منتشر کن", f"adpanel:repub_confirm:{record['id']}"),
+                    button("❌ خیر", f"adpanel:repub_cancel:{record['id']}")
                 ]]
             )
             return
