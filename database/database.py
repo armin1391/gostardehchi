@@ -1986,6 +1986,21 @@ def save_publication_view_registration_state(
             db.rollback()
             return False
 
+        # جلوگیری اتمیک از هم‌زمانی ثبت سین اصلی و انتشار مجدد
+        # برای یک مدیر؛ هر دو مسیر از BEGIN IMMEDIATE استفاده می‌کنند.
+        original_state = db.execute(
+            """
+            SELECT admin_id
+            FROM view_registration_states
+            WHERE admin_id = ?
+            """,
+            (admin_id,)
+        ).fetchone()
+
+        if original_state:
+            db.rollback()
+            return False
+
         cursor = db.execute(
             """
             INSERT INTO publication_view_registration_states (
