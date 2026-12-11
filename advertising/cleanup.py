@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
+from channels.identity import channel_display_name
 
 from config import (
     MAIN_CHANNEL_ID,
@@ -952,11 +953,7 @@ def forward_point_to_admin(
         or "کانال بدون نام"
     )
 
-    channel_username = (
-        channel["channel_username"]
-        or channel["telegram_channel_id"]
-        or "نامشخص"
-    )
+    channel_username = channel_display_name(channel)
 
     prompt_text = (
         "📊 ثبت آمار بازدید تبلیغات\n\n"
@@ -2904,11 +2901,7 @@ def resend_forwarded_point(
         or "کانال بدون نام"
     )
 
-    channel_username = (
-        record["channel_username"]
-        or record["telegram_channel_id"]
-        or "نامشخص"
-    )
+    channel_username = channel_display_name(record)
 
     prompt_text = (
         "📊 ثبت آمار بازدید تبلیغات\n\n"
