@@ -2177,7 +2177,12 @@ def delete_latest_republication(bot, record):
         banner_deleted_at=datetime.now().isoformat()
     )
 
-    if point_id and admin_id:
+    if (
+        point_id
+        and admin_id
+        and publication["views_count"] is None
+        and not publication["view_request_sent_at"]
+    ):
         bot.send_message(
             admin_id,
             "📊 ثبت تعداد سین انتشار مجدد\n\n"
@@ -2187,6 +2192,10 @@ def delete_latest_republication(bot, record):
                 "text": "📊 ثبت سین",
                 "callback_data": f"views:publication:{publication_id}"
             }]]}
+        )
+        update_channel_publication(
+            publication_id,
+            view_request_sent_at=datetime.now().isoformat()
         )
 
     return True
