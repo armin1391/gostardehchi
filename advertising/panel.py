@@ -12,7 +12,12 @@ from zoneinfo import ZoneInfo
 import jdatetime
 
 from database.database import connect
-from channels.identity import resolve_channel_target
+from channels.identity import (
+    resolve_channel_identity,
+    resolve_channel_target,
+    get_verified_chat_id,
+    channel_display_name
+)
 from config import ADMIN_IDS, MAIN_CHANNEL_ID
 
 
@@ -931,26 +936,78 @@ def forward_banner(
 
         return False, reason
 
-    target_channel = resolve_channel_target(
+    target_identity = resolve_channel_identity(
         bot,
-        channel
+        channel,
+        use_snapshot=False
     )
 
-    if not target_channel:
-
+    if not target_identity:
         save_channel_result(
             order_id,
             channel_id,
             "failed",
-            error_message="شناسه کانال ثبت نشده است."
+            error_message="هویت فعلی کانال از API بله قابل تأیید نیست."
         )
+        return False, "هویت فعلی کانال از بله قابل تأیید نیست؛ لینک کانال و ادمین بودن ربات را بررسی کن."
 
-        return False, "شناسه کانال ثبت نشده است."
+    target_channel = target_identity["send_target"]
+    target_snapshot = target_identity["chat_id"]
 
     if previous and previous["point_message_id"]:
-        if not previous["target_chat_id"]:
+        previous_target = previous["target_chat_id"]
+        if not previous_target:
             return False, "مقصد پیام نقطه قبلی مشخص نیست؛ برای جلوگیری از حذف یا انتشار در کانال اشتباه، عملیات متوقف شد."
-        target_channel = previous["target_chat_id"]
+
+        previous_target_id = (
+            get_verified_chat_id(bot, previous_target)
+            or str(previous_target)
+        )
+
+        if str(previous_target_id) != str(target_snapshot):
+            deleted_old_point = remove_point_message(
+                bot,
+                previous_target,
+                previous["point_message_id"]
+            )
+            if not deleted_old_point:
+                return False, (
+                    "شناسه کانال تغییر کرده، اما پاک‌سازی نقطه قبلی در مقصد قدیمی "
+                    "تأیید نشد؛ برای جلوگیری از پیام تکراری، انتشار متوقف شد."
+                )
+
+            reset_db = get_connection()
+            try:
+                reset = reset_db.execute(
+                    """
+                    UPDATE order_channels
+                    SET
+                        point_message_id = NULL,
+                        target_chat_id = NULL,
+                        message_id = NULL,
+                        status = 'failed',
+                        error_message = NULL
+                    WHERE order_id = ?
+                      AND channel_id = ?
+                      AND published_at IS NULL
+                    """,
+                    (order_id, channel_id)
+                )
+                reset_db.commit()
+                if reset.rowcount != 1:
+                    return False, "به‌روزرسانی مقصد انتشار قبلی در دیتابیس انجام نشد."
+            except Exception:
+                reset_db.rollback()
+                logger.exception(
+                    "Could not reset failed publication destination | order=%s channel=%s",
+                    order_id,
+                    channel_id
+                )
+                return False, "به‌روزرسانی مقصد انتشار قبلی ناموفق بود."
+            finally:
+                reset_db.close()
+
+            previous = None
 
     point_message_id = None
 
@@ -997,7 +1054,7 @@ def forward_banner(
                 "failed",
                 point_message_id=point_message_id,
                 error_message="پیام نقطه ارسال شده؛ انتشار بنر در انتظار انجام است.",
-                target_chat_id=str(target_channel)
+                target_chat_id=target_snapshot
             )
 
             if not saved_point:
@@ -1053,7 +1110,7 @@ def forward_banner(
                     None if deleted else point_message_id
                 ),
                 error_message="شناسه پیام بنر دریافت نشد.",
-                target_chat_id=str(target_channel)
+                target_chat_id=target_snapshot
             )
 
             return False, "شناسه پیام بنر دریافت نشد."
@@ -1066,7 +1123,7 @@ def forward_banner(
             "published",
             message_id=message_id,
             point_message_id=point_message_id,
-            target_chat_id=str(target_channel)
+            target_chat_id=target_snapshot
         )
 
         if not saved:
@@ -1134,7 +1191,8 @@ def forward_banner(
             point_message_id=(
                 None if deleted else point_message_id
             ),
-            error_message=str(error)[:500]
+            error_message=str(error)[:500],
+            target_chat_id=target_snapshot
         )
 
         return False, str(error)[:200]
@@ -2123,7 +2181,7 @@ def show_republication_options(bot, chat_id, order_id, channel_id):
     ]
 
     text = (
-        f"📢 کانال: {record['channel_title'] or record['telegram_channel_id']}\n"
+        f"📢 کانال: {record['channel_title'] or record['channel_username'] or 'کانال خصوصی'}\n"
         f"🆔 سفارش: #{order_id}\n"
         f"🔁 دفعات انتشار مجدد قبلی: {sum(1 for item in publications if item['published_at'] is not None)}\n"
     )
@@ -2339,10 +2397,17 @@ def publish_republication(bot, chat_id, record):
         send_text(bot, chat_id, "❌ کانال فعال پیدا نشد.")
         return
 
-    target = resolve_channel_target(bot, channel)
-    if not target:
-        send_text(bot, chat_id, "❌ شناسه مقصد کانال قابل تأیید نیست.")
+    target_identity = resolve_channel_identity(
+        bot,
+        channel,
+        use_snapshot=False
+    )
+    if not target_identity:
+        send_text(bot, chat_id, "❌ هویت فعلی کانال از API بله قابل تأیید نیست.")
         return
+
+    target = target_identity["send_target"]
+    target_snapshot = target_identity["chat_id"]
 
     allowed, stats, reason = get_channel_capacity(channel)
     if not allowed:
@@ -2362,7 +2427,7 @@ def publish_republication(bot, chat_id, record):
 
     if not update_channel_publication(
         publication_id,
-        target_chat_id=str(target)
+        target_chat_id=target_snapshot
     ):
         send_text(bot, chat_id, "❌ ذخیره شناسه مقصد انتشار ناموفق بود.")
         return
@@ -2551,17 +2616,8 @@ def show_publish_channels(
 
         channel_id = channel["id"]
 
-        title = (
-            channel["title"]
-            or channel["channel_link"]
-            or "کانال بدون نام"
-        )
-
-        username = (
-            channel["username"]
-            or channel["channel_id"]
-            or "ثبت نشده"
-        )
+        title = channel_display_name(channel)
+        username = channel_display_name(channel)
 
         owner = (
             channel["owner_name"]
