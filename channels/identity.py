@@ -1,8 +1,14 @@
 # ==========================================
-# مدیریت شناسه واقعی کانال‌های بله
+# مدیریت هویت و مقصد کانال‌های بله
 # ==========================================
 
+import logging
+import re
+
 from database.database import connect
+
+
+logger = logging.getLogger("GostardeChi.ChannelIdentity")
 
 
 def get_value(value, key, default=None):
@@ -14,80 +20,140 @@ def get_value(value, key, default=None):
         return getattr(value, key, default)
 
 
-def resolve_channel_target(bot, channel):
+def normalize_channel_identifier(value):
+    if value is None:
+        return None
+
+    value = str(value).strip()
+    if not value:
+        return None
+
+    if value.startswith("@") or value.lstrip("-").isdigit():
+        return value
+
+    match = re.fullmatch(
+        r"(?:https?://)?ble\.ir/([A-Za-z0-9_]+)/?",
+        value,
+        re.IGNORECASE
+    )
+    if match:
+        return "@" + match.group(1)
+
+    if re.fullmatch(r"[A-Za-z0-9_]{3,64}", value):
+        return "@" + value
+
+    return value
+
+
+def channel_display_name(channel, default="کانال خصوصی"):
+    username = get_value(channel, "username")
+    if username:
+        return "@" + str(username).lstrip("@")
+
+    link = get_value(channel, "channel_link")
+    normalized = normalize_channel_identifier(link)
+    if normalized and normalized.startswith("@"):
+        return normalized
+
+    title = get_value(channel, "title")
+    if title:
+        return str(title)
+
+    return default
+
+
+def _save_channel_identity(channel_row_id, chat_id, username, title):
+    if not channel_row_id:
+        return
+
+    db = connect()
+    try:
+        current_link = (
+            "@" + str(username).lstrip("@")
+            if username
+            else None
+        )
+        db.execute(
+            """
+            UPDATE channels
+            SET
+                telegram_chat_id = ?,
+                username = ?,
+                title = ?,
+                channel_link = COALESCE(?, channel_link)
+            WHERE id = ?
+            """,
+            (
+                str(chat_id),
+                str(username).lstrip("@") if username else None,
+                title,
+                current_link,
+                channel_row_id
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Could not update channel identity cache | channel=%s",
+            channel_row_id
+        )
+    finally:
+        db.close()
+
+
+def resolve_channel_identity(bot, channel, use_snapshot=True):
     """
-    شناسه مقصد را فقط از API بله تأیید می‌کند.
-    شناسه‌های قدیمی تا زمان تأیید، دست‌نخورده می‌مانند.
+    هویت فعلی کانال را از API بله تأیید می‌کند.
+
+    برای انتشار تازه، ابتدا یوزرنیم/لینک فعلی بررسی می‌شود و شناسه عددی
+    تأییدشده فقط برای سابقه امن انتشار و حذف‌های بعدی ذخیره می‌شود.
     """
     if not channel:
         return None
 
-    target_snapshot = get_value(channel, "target_chat_id")
-    if target_snapshot:
-        return target_snapshot
+    snapshot = get_value(channel, "target_chat_id")
+    if use_snapshot and snapshot:
+        return {
+            "chat_id": str(snapshot),
+            "send_target": str(snapshot),
+            "username": get_value(channel, "username"),
+            "title": get_value(channel, "title")
+        }
 
-    saved_target = get_value(channel, "telegram_chat_id")
-
-    # شناسه ذخیره‌شده را در حالت عادی حفظ می‌کنیم؛ فقط خطای قطعی
-    # نبودن چت اجازه می‌دهد لینک فعلی دوباره بررسی شود.
-    stale_saved_target = None
-    if saved_target:
-        try:
-            checked, check_error = bot.get_chat_with_error(saved_target)
-        except Exception:
-            return saved_target
-
-        if isinstance(checked, dict) and checked.get("id"):
-            return str(checked["id"])
-
-        description = str(
-            check_error.get("description", "")
-            if isinstance(check_error, dict)
-            else ""
-        ).lower()
-
-        not_found = any(
-            phrase in description
-            for phrase in (
-                "chat not found",
-                "channel not found",
-                "not found",
-                "chat_id_invalid",
-                "invalid chat"
-            )
-        )
-
-        if not not_found:
-            return saved_target
-
-        stale_saved_target = str(saved_target)
-
-    channel_row_id = (
+    row_id = (
         get_value(channel, "partner_channel_id")
         or get_value(channel, "id")
     )
 
-    candidates = []
     candidate_keys = [
+        "username",
         "channel_link",
-        "legacy_channel_id",
-        "username"
+        "telegram_chat_id",
+        "legacy_channel_id"
     ]
 
-    # در رکوردهای انتشار، channel_id شناسه داخلی دیتابیس است؛
-    # هرگز آن را به‌عنوان مقصد API امتحان نمی‌کنیم.
+    # channel_id در رکوردهای order_channels شناسه داخلی دیتابیس است.
     if not get_value(channel, "partner_channel_id"):
         candidate_keys.append("channel_id")
 
+    candidates = []
     for key in candidate_keys:
-        candidate = get_value(channel, key)
-        if candidate and str(candidate) not in candidates:
-            candidates.append(str(candidate))
+        candidate = normalize_channel_identifier(
+            get_value(channel, key)
+        )
+        if candidate and candidate not in candidates:
+            candidates.append(candidate)
 
     for candidate in candidates:
         try:
             result, error = bot.get_chat_with_error(candidate)
         except Exception:
+            logger.debug(
+                "Channel identity lookup raised an exception | candidate=%s",
+                candidate,
+                exc_info=True
+            )
             continue
 
         if not isinstance(result, dict):
@@ -96,55 +162,149 @@ def resolve_channel_target(bot, channel):
         chat_type = result.get("type")
         real_chat_id = result.get("id")
 
-        if not real_chat_id or (chat_type and chat_type != "channel"):
+        if not real_chat_id:
             continue
 
-        if channel_row_id:
-            db = connect()
-            try:
-                db.execute(
-                    """
-                    UPDATE channels
-                    SET telegram_chat_id = ?
-                    WHERE id = ?
-                      AND (
-                          telegram_chat_id IS NULL
-                          OR telegram_chat_id = ''
-                          OR telegram_chat_id = ?
-                      )
-                    """,
-                    (
-                        str(real_chat_id),
-                        channel_row_id,
-                        stale_saved_target
-                    )
-                )
-                db.commit()
+        if chat_type and chat_type != "channel":
+            continue
 
-                saved = db.execute(
-                    "SELECT telegram_chat_id FROM channels WHERE id = ?",
-                    (channel_row_id,)
-                ).fetchone()
+        username = result.get("username")
+        title = result.get("title")
 
-                if saved and saved["telegram_chat_id"]:
-                    return saved["telegram_chat_id"]
-            except Exception:
-                db.rollback()
-                # شناسه از API تأیید شده؛ خطای ذخیره‌سازی نباید
-                # جلوی انتشار در مقصد صحیح را بگیرد.
-                return str(real_chat_id)
-            finally:
-                db.close()
-
-        return str(real_chat_id)
-
-    # اگر API موقتاً در دسترس نبود، رفتار قبلی برای کانال‌های قدیمی حفظ می‌شود.
-    return (
-        get_value(channel, "legacy_channel_id")
-        or (
-            None
-            if get_value(channel, "partner_channel_id")
-            else get_value(channel, "channel_id")
+        _save_channel_identity(
+            row_id,
+            real_chat_id,
+            username,
+            title
         )
-        or get_value(channel, "username")
+
+        send_target = (
+            "@" + str(username).lstrip("@")
+            if username
+            else str(real_chat_id)
+        )
+
+        return {
+            "chat_id": str(real_chat_id),
+            "send_target": send_target,
+            "username": username,
+            "title": title
+        }
+
+    logger.warning(
+        "Channel identity could not be verified | channel=%s",
+        row_id or get_value(channel, "channel_link") or "unknown"
     )
+    return None
+
+
+def resolve_channel_target(bot, channel, use_snapshot=True):
+    identity = resolve_channel_identity(
+        bot,
+        channel,
+        use_snapshot=use_snapshot
+    )
+    return identity["send_target"] if identity else None
+
+
+def get_verified_chat_id(bot, target):
+    if not target:
+        return None
+
+    try:
+        result, error = bot.get_chat_with_error(target)
+    except Exception:
+        return None
+
+    if not isinstance(result, dict) or not result.get("id"):
+        return None
+
+    if result.get("type") and result.get("type") != "channel":
+        return None
+
+    return str(result["id"])
+
+
+def sync_channel_metadata(chat):
+    """
+    به‌روزرسانی خودکار هویت کانال از channel_post بله.
+
+    تطبیق فقط با شناسه قبلی یا یوزرنیم/لینک عمومی یکتا انجام می‌شود؛
+    از عنوان کانال برای تطبیق استفاده نمی‌کنیم تا کانال اشتباهی تغییر نکند.
+    """
+    if not isinstance(chat, dict):
+        return False
+
+    if chat.get("type") != "channel" or not chat.get("id"):
+        return False
+
+    chat_id = str(chat["id"])
+    username = str(chat.get("username") or "").lstrip("@") or None
+    title = chat.get("title")
+
+    db = connect()
+    try:
+        row = db.execute(
+            """
+            SELECT id
+            FROM channels
+            WHERE telegram_chat_id = ?
+            LIMIT 1
+            """,
+            (chat_id,)
+        ).fetchone()
+
+        if not row and username:
+            links = (
+                "@" + username,
+                "https://ble.ir/" + username,
+                "ble.ir/" + username
+            )
+            matches = db.execute(
+                """
+                SELECT id
+                FROM channels
+                WHERE lower(username) = lower(?)
+                   OR lower(channel_link) IN (lower(?), lower(?), lower(?))
+                   OR lower(channel_id) IN (lower(?), lower(?), lower(?))
+                LIMIT 2
+                """,
+                (username, *links, *links)
+            ).fetchall()
+
+            if len(matches) == 1:
+                row = matches[0]
+
+        if not row:
+            return False
+
+        db.execute(
+            """
+            UPDATE channels
+            SET
+                telegram_chat_id = ?,
+                username = ?,
+                title = ?,
+                channel_link = COALESCE(?, channel_link)
+            WHERE id = ?
+            """,
+            (
+                chat_id,
+                username,
+                title,
+                "@" + username if username else None,
+                row["id"]
+            )
+        )
+        db.commit()
+        return True
+
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Automatic channel identity synchronization failed | chat_id=%s",
+            chat_id
+        )
+        return False
+    finally:
+        db.close()
