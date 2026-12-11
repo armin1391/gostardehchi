@@ -1986,32 +1986,25 @@ def save_publication_view_registration_state(
             db.rollback()
             return False
 
-        db.execute(
+        cursor = db.execute(
             """
             INSERT INTO publication_view_registration_states (
-
                 admin_id,
-
                 publication_id,
-
                 created_at
-
             )
             VALUES (?, ?, CURRENT_TIMESTAMP)
-
-            ON CONFLICT(admin_id)
-            DO UPDATE SET
-
-                publication_id = excluded.publication_id,
-
-                created_at = CURRENT_TIMESTAMP
-
+            ON CONFLICT(admin_id) DO NOTHING
             """,
             (
                 admin_id,
                 publication_id
             )
         )
+
+        if cursor.rowcount != 1:
+            db.rollback()
+            return False
 
         db.commit()
 
