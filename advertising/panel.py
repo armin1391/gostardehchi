@@ -2175,13 +2175,14 @@ def delete_latest_republication(bot, record):
     if not success:
         return False
 
-    update_channel_publication(
+    if not update_channel_publication(
         publication_id,
         status="deleted",
         deleted_at=datetime.now().isoformat(),
         point_deleted_at=datetime.now().isoformat(),
         banner_deleted_at=datetime.now().isoformat()
-    )
+    ):
+        return False
 
     if (
         point_id
@@ -2246,12 +2247,16 @@ def publish_republication(bot, chat_id, record):
         if not point_id:
             raise RuntimeError("شناسه پیام نقطه دریافت نشد.")
 
-        add_channel_publication_message(
+        point_record_id = add_channel_publication_message(
             publication_id, "point", point_id, sort_order=0
         )
-        update_channel_publication(
+        if not point_record_id:
+            raise RuntimeError("ذخیره پیام نقطه در دیتابیس ناموفق بود.")
+
+        if not update_channel_publication(
             publication_id, point_message_id=point_id
-        )
+        ):
+            raise RuntimeError("ذخیره شناسه نقطه انتشار ناموفق بود.")
 
         banner_message_id = get_message_id(
             bot.forward_message(target, MAIN_CHANNEL_ID, banner_id)
@@ -2259,14 +2264,18 @@ def publish_republication(bot, chat_id, record):
         if not banner_message_id:
             raise RuntimeError("شناسه پیام بنر دریافت نشد.")
 
-        add_channel_publication_message(
+        banner_record_id = add_channel_publication_message(
             publication_id, "banner", banner_message_id, sort_order=1
         )
-        update_channel_publication(
+        if not banner_record_id:
+            raise RuntimeError("ذخیره پیام بنر در دیتابیس ناموفق بود.")
+
+        if not update_channel_publication(
             publication_id,
             status="published",
             published_at=datetime.now().isoformat()
-        )
+        ):
+            raise RuntimeError("ثبت وضعیت انتشار مجدد ناموفق بود.")
 
         send_text(
             bot,
