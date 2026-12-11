@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
+from channels.identity import resolve_channel_target
 
 from config import ADMIN_IDS
 
@@ -1013,7 +1014,15 @@ def get_counting_channels(
         query = """
             SELECT
                 order_channels.*,
-                channels.channel_id AS target_channel,
+                COALESCE(
+                    order_channels.target_chat_id,
+                    channels.telegram_chat_id,
+                    channels.channel_id
+                ) AS target_channel,
+                channels.id AS partner_channel_id,
+                channels.channel_link,
+                channels.channel_id AS legacy_channel_id,
+                channels.telegram_chat_id,
                 channels.title AS channel_title
 
             FROM order_channels
@@ -1260,7 +1269,27 @@ def ensure_counting_dot(
 
     order_channel_id = order_channel["id"]
 
-    channel_id = order_channel["target_channel"]
+    channel_id = resolve_channel_target(
+        bot,
+        order_channel
+    )
+
+    if not channel_id:
+        logger.error(
+            "Counting destination could not be resolved | record=%s",
+            order_channel_id
+        )
+        return None
+
+    with connect() as conn:
+        conn.execute(
+            """
+            UPDATE order_channels
+            SET target_chat_id = COALESCE(target_chat_id, ?)
+            WHERE id = ?
+            """,
+            (str(channel_id), order_channel_id)
+        )
 
     # بررسی نقطه قبلی
 
@@ -1451,7 +1480,17 @@ def send_step_to_channel(
 
     order_channel_id = order_channel["id"]
 
-    channel_id = order_channel["target_channel"]
+    channel_id = resolve_channel_target(
+        bot,
+        order_channel
+    )
+
+    if not channel_id:
+        logger.error(
+            "Counting destination could not be resolved | order_channel=%s",
+            order_channel_id
+        )
+        return False
 
     order_id = order["id"]
 
