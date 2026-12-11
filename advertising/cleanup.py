@@ -2802,7 +2802,7 @@ def get_pending_forwarded_points():
 
                 c.title AS channel_title,
                 c.username AS channel_username,
-                c.channel_id AS telegram_channel_id
+                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
 
             FROM order_channels AS oc
 
