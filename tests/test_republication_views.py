@@ -32,6 +32,18 @@ class RepublicationViewRegistrationTests(unittest.TestCase):
                 views_recorded_by INTEGER
             );
 
+            CREATE TABLE view_registration_states (
+                admin_id INTEGER PRIMARY KEY,
+                order_channel_id INTEGER NOT NULL,
+                created_at TEXT
+            );
+
+            CREATE TABLE publication_view_registration_states (
+                admin_id INTEGER PRIMARY KEY,
+                publication_id INTEGER NOT NULL,
+                created_at TEXT
+            );
+
             INSERT INTO order_channels (id, views_count)
             VALUES (1, 200);
 
@@ -104,6 +116,42 @@ class RepublicationViewRegistrationTests(unittest.TestCase):
 
         self.assertFalse(
             database.register_publication_views(1, 220, 1001)
+        )
+
+    def test_active_registration_state_is_not_overwritten(self):
+        self.assertTrue(
+            database.save_publication_view_registration_state(1001, 1)
+        )
+        self.assertFalse(
+            database.save_publication_view_registration_state(1001, 2)
+        )
+
+        connection = self.connect()
+        row = connection.execute(
+            """
+            SELECT publication_id
+            FROM publication_view_registration_states
+            WHERE admin_id = 1001
+            """
+        ).fetchone()
+        connection.close()
+
+        self.assertEqual(row["publication_id"], 1)
+
+    def test_original_registration_blocks_republication_state(self):
+        connection = self.connect()
+        connection.execute(
+            """
+            INSERT INTO view_registration_states
+                (admin_id, order_channel_id)
+            VALUES (1001, 1)
+            """
+        )
+        connection.commit()
+        connection.close()
+
+        self.assertFalse(
+            database.save_publication_view_registration_state(1001, 1)
         )
 
 
