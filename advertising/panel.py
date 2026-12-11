@@ -2143,7 +2143,7 @@ def delete_latest_republication(bot, record):
         try:
             result = bot.delete_message(
                 chat_id=target,
-                message_id=item["message_id"]
+                message_id=int(item["message_id"])
             )
             if result is not True:
                 success = False
@@ -3488,7 +3488,8 @@ def handle_callback(bot, callback):
         if len(parts) == 3 and parts[1] == "repub_delete":
             record_id = int(parts[2])
             record = get_order_channel_by_id(record_id)
-            if record and get_order(record["order_id"])["ad_type"] in ("night", "counting"):
+            order = get_order(record["order_id"]) if record else None
+            if order and order["ad_type"] in ("night", "counting"):
                 send_text(bot, chat_id, "⚠️ این نوع تبلیغ از مسیر انتشار مجدد پشتیبانی نمی‌کند.")
                 return
             if not record:
