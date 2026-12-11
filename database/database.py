@@ -2544,7 +2544,7 @@ def get_channel_republication_view_records(
 # حذف دائمی کانال و اطلاعات اختصاصی آن
 # =============================================
 
-def permanently_delete_channel(channel_id, owner_id):
+def permanently_delete_channel(channel_id, owner_id, force=False):
 
     db = connect()
 
@@ -2589,59 +2589,60 @@ def permanently_delete_channel(channel_id, owner_id):
         # انتشارهای مجدد نیز بررسی می‌شوند.
         # =================================
 
-        active_ad = db.execute(
-            """
-            SELECT oc.id
-
-            FROM order_channels oc
-
-            WHERE oc.channel_id = ?
-
-              AND (
-
-                    (
-                        oc.published_at IS NOT NULL
-
-                        AND oc.deleted_at IS NULL
-
-                        AND oc.status NOT IN (
-                            'deleted',
-                            'cancelled'
+        if not force:
+            active_ad = db.execute(
+                """
+                SELECT oc.id
+    
+                FROM order_channels oc
+    
+                WHERE oc.channel_id = ?
+    
+                  AND (
+    
+                        (
+                            oc.published_at IS NOT NULL
+    
+                            AND oc.deleted_at IS NULL
+    
+                            AND oc.status NOT IN (
+                                'deleted',
+                                'cancelled'
+                            )
                         )
-                    )
-
-                    OR EXISTS (
-
-                        SELECT 1
-
-                        FROM order_channel_publications p
-
-                        WHERE p.order_channel_id = oc.id
-
-                          AND p.published_at IS NOT NULL
-
-                          AND p.deleted_at IS NULL
-
-                          AND p.status NOT IN (
-                              'deleted',
-                              'cancelled'
-                          )
-
-                    )
-
-              )
-
-            LIMIT 1
-
-            """,
-            (channel_id,)
-        ).fetchone()
-
-        if active_ad:
-
-            db.rollback()
-            return "active_ads"
-
+    
+                        OR EXISTS (
+    
+                            SELECT 1
+    
+                            FROM order_channel_publications p
+    
+                            WHERE p.order_channel_id = oc.id
+    
+                              AND p.published_at IS NOT NULL
+    
+                              AND p.deleted_at IS NULL
+    
+                              AND p.status NOT IN (
+                                  'deleted',
+                                  'cancelled'
+                              )
+    
+                        )
+    
+                  )
+    
+                LIMIT 1
+    
+                """,
+                (channel_id,)
+            ).fetchone()
+    
+            if active_ad:
+    
+                db.rollback()
+                return "active_ads"
+    
         # =================================
         # دریافت تمام انتشارهای این کانال
         # =================================
@@ -2689,28 +2690,29 @@ def permanently_delete_channel(channel_id, owner_id):
             # درخواست برداشت در انتظار بررسی
             # =================================
 
-            pending_withdrawal = db.execute(
-                f"""
-                SELECT wi.id
-
-                FROM withdrawal_items wi
-
-                JOIN withdrawal_requests wr
-                    ON wr.id = wi.withdrawal_id
-
-                WHERE wi.order_channel_id IN ({placeholders})
-                  AND wr.status = 'pending'
-
-                LIMIT 1
-                """,
-                order_channel_ids
-            ).fetchone()
-
-            if pending_withdrawal:
-
-                db.rollback()
-                return "pending_withdrawal"
-
+            if not force:
+                pending_withdrawal = db.execute(
+                    f"""
+                    SELECT wi.id
+    
+                    FROM withdrawal_items wi
+    
+                    JOIN withdrawal_requests wr
+                        ON wr.id = wi.withdrawal_id
+    
+                    WHERE wi.order_channel_id IN ({placeholders})
+                      AND wr.status = 'pending'
+    
+                    LIMIT 1
+                    """,
+                    order_channel_ids
+                ).fetchone()
+    
+                if pending_withdrawal:
+    
+                    db.rollback()
+                    return "pending_withdrawal"
+    
             # =================================
             # حذف ارتباط‌های برداشت تعیین تکلیف‌شده
             #
