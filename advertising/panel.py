@@ -886,6 +886,7 @@ def forward_banner(
                 status,
                 published_at,
                 point_message_id,
+                message_id,
                 target_chat_id
 
             FROM order_channels
@@ -954,6 +955,9 @@ def forward_banner(
     target_snapshot = target_identity["chat_id"]
 
     if previous and previous["point_message_id"]:
+        if previous["message_id"]:
+            return False, "برای این مقصد پیام بنر قبلی ثبت شده؛ برای جلوگیری از انتشار تکراری، عملیات متوقف شد."
+
         previous_target = previous["target_chat_id"]
         if not previous_target:
             return False, "مقصد پیام نقطه قبلی مشخص نیست؛ برای جلوگیری از حذف یا انتشار در کانال اشتباه، عملیات متوقف شد."
@@ -983,7 +987,6 @@ def forward_banner(
                     SET
                         point_message_id = NULL,
                         target_chat_id = NULL,
-                        message_id = NULL,
                         status = 'failed',
                         error_message = NULL
                     WHERE order_id = ?
@@ -2642,7 +2645,7 @@ def show_publish_channels(
 
         text += (
             f"\n📢 کانال: {title}\n"
-            f"🔗 آیدی کانال: {username}\n"
+            f"🔗 یوزرنیم کانال: {username}\n"
             f"👤 مالک: {owner}\n"
             f"👥 اعضا: {display(channel['members'])}\n"
             f"👁 بازدید روزانه: {display(channel['average_views'])}\n"
@@ -2816,7 +2819,7 @@ def send_to_channel(
                 chat_id,
                 "✅ تبلیغ شبانه با موفقیت منتشر شد.\n\n"
                 f"📢 کانال: {title}\n"
-                f"🔗 آیدی کانال: {target}\n\n"
+                f"🔗 یوزرنیم کانال: {target}\n\n"
                 "🕘 حذف تبلیغ طبق زمان‌بندی ساعت ۹ صبح انجام می‌شود."
             )
 
@@ -2827,7 +2830,7 @@ def send_to_channel(
                 chat_id,
                 "❌ انتشار تبلیغ شبانه انجام نشد.\n\n"
                 f"📢 کانال: {title}\n"
-                f"🔗 آیدی: {target}\n"
+                f"🔗 یوزرنیم کانال: {target}\n"
                 f"علت: {message}"
             )
 
@@ -2866,7 +2869,7 @@ def send_to_channel(
             chat_id,
             "❌ انتشار انجام نشد.\n\n"
             f"📢 کانال: {title}\n"
-            f"🔗 آیدی: {target}\n"
+            f"🔗 یوزرنیم کانال: {target}\n"
             f"علت: {message}"
         )
 
