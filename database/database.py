@@ -2168,6 +2168,7 @@ def register_publication_views(
             FROM order_channel_publications
             WHERE order_channel_id = ?
               AND id < ?
+              AND published_at IS NOT NULL
               AND views_count IS NULL
             LIMIT 1
             """,
