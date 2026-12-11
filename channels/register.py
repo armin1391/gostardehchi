@@ -342,10 +342,10 @@ def verify_channel(bot, channel_link):
     channel_api_id = result.get("id")
 
     if not channel_api_id:
-        channel_api_id = channel_identifier
+        return False, None, "unknown"
 
     return True, {
-        "channel_api_id": channel_api_id,
+        "channel_api_id": str(channel_api_id),
         "channel_api_username": result.get("username", ""),
         "channel_api_title": result.get("title", "")
     }, None
@@ -786,13 +786,33 @@ def submit_channel(bot, user_id, chat_id, data):
 
     link = data["channel_link"]
 
+    username = str(data.get("channel_api_username") or "").lstrip("@")
+    title = data.get("channel_api_title") or None
+    current_link = "@" + username if username else link
+    current_chat_id = str(data.get("channel_api_id") or "")
+
     with connect() as db:
 
         duplicate = db.execute("""
             SELECT id
             FROM channels
             WHERE channel_id = ?
-        """, (link,)).fetchone()
+               OR (
+                    ? != ''
+                    AND telegram_chat_id = ?
+               )
+               OR (
+                    ? != ''
+                    AND lower(username) = lower(?)
+               )
+            LIMIT 1
+        """, (
+            link,
+            current_chat_id,
+            current_chat_id,
+            username,
+            username
+        )).fetchone()
 
         if duplicate:
 
@@ -811,6 +831,8 @@ def submit_channel(bot, user_id, chat_id, data):
                 owner_id,
                 channel_id,
                 channel_link,
+                title,
+                username,
                 telegram_chat_id,
                 average_views,
                 members,
@@ -820,12 +842,14 @@ def submit_channel(bot, user_id, chat_id, data):
                 status,
                 submitted_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
         """, (
             user_id,
             link,
-            link,
-            str(data.get("channel_api_id") or "") or None,
+            current_link,
+            title,
+            username or None,
+            current_chat_id or None,
             data["average_views"],
             data["members"],
             daily_capacity,
