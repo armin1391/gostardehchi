@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_target
+from channels.identity import resolve_channel_target, resolve_channel_identity, channel_display_name
 
 from config import ADMIN_IDS
 
@@ -733,10 +733,9 @@ def show_counting_channels(
 
         channel_id = channel["id"]
 
-        title = (
-            channel["title"]
-            or channel["channel_id"]
-            or f"کانال {channel_id}"
+        title = channel_display_name(
+            channel,
+            default="کانال بدون شناسه عمومی"
         )
 
         views = (
@@ -959,9 +958,9 @@ def show_counting_steps(
 
             return
 
-        target_text = (
-            channel["title"]
-            or channel["channel_id"]
+        target_text = channel_display_name(
+            channel,
+            default="کانال بدون شناسه عمومی"
         )
 
     buttons = []
@@ -1021,6 +1020,7 @@ def get_counting_channels(
                 ) AS target_channel,
                 channels.id AS partner_channel_id,
                 channels.channel_link,
+                channels.username,
                 channels.channel_id AS legacy_channel_id,
                 channels.telegram_chat_id,
                 channels.title AS channel_title
@@ -1302,14 +1302,25 @@ def ensure_counting_dot(
             return None
 
         channel_id = str(verified["id"])
+        target_snapshot = channel_id
 
     else:
-        channel_id = resolve_channel_target(
+        target_identity = resolve_channel_identity(
             bot,
-            order_channel
+            order_channel,
+            use_snapshot=True
         )
+        if not target_identity:
+            logger.error(
+                "Counting destination could not be resolved | record=%s",
+                order_channel_id
+            )
+            return None
 
-    if not channel_id:
+        channel_id = target_identity["send_target"]
+        target_snapshot = target_identity["chat_id"]
+
+    if not channel_id or not target_snapshot:
         logger.error(
             "Counting destination could not be resolved | record=%s",
             order_channel_id
@@ -1323,7 +1334,7 @@ def ensure_counting_dot(
             SET target_chat_id = COALESCE(target_chat_id, ?)
             WHERE id = ?
             """,
-            (str(channel_id), order_channel_id)
+            (str(target_snapshot), order_channel_id)
         )
 
     if existing:
