@@ -2049,6 +2049,7 @@ def delete_channel_publications(
 
     from database.database import (
         get_channel_publications,
+        get_channel_publication,
         get_channel_publication_messages,
         update_channel_publication,
         update_channel_publication_message
@@ -2120,10 +2121,17 @@ def delete_channel_publications(
             and not publication["view_request_sent_at"]
         ):
             try:
+                publication_details = get_channel_publication(
+                    publication_id
+                )
+                order_id = (
+                    publication_details["order_id"]
+                    if publication_details else "نامشخص"
+                )
                 bot.send_message(
                     admin_id,
                     "📊 ثبت تعداد سین انتشار مجدد\n\n"
-                    f"🆔 سفارش: #{publication['order_channel_id']}\n"
+                    f"🆔 سفارش: #{order_id}\n"
                     f"🔁 نوبت انتشار: #{publication_id}",
                     reply_markup={
                         "inline_keyboard": [[{
