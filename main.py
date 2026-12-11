@@ -655,6 +655,14 @@ def start_publication_view_registration(callback):
         )
         return
 
+    if get_publication_view_registration_state(admin_id):
+        bot.answer_callback_query(
+            callback_id,
+            "ابتدا ثبت سین انتشار مجدد قبلی را تمام کنید.",
+            True
+        )
+        return
+
     original_record = get_channel_view_record(
         publication["order_channel_id"]
     )
