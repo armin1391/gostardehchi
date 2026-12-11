@@ -400,6 +400,9 @@ def init_db():
 
                 "username": "TEXT",
 
+                # شناسه عددی واقعی کانال از API بله
+                "telegram_chat_id": "TEXT",
+
                 "weekly_capacity": "INTEGER DEFAULT 0",
 
                 "agreed_weekly_price": "INTEGER DEFAULT 0",
@@ -443,6 +446,9 @@ def init_db():
             db,
             "order_channels",
             {
+
+                # شناسه مقصد واقعی در زمان انتشار؛ برای حذف امن پیام‌های قدیمی
+                "target_chat_id": "TEXT",
 
                 # زمان تکمیل تبلیغ در کانال
                 "completed_at": "TEXT",
@@ -605,6 +611,15 @@ def init_db():
 
             )
         """)
+
+        # تکمیل اطلاعات انتشارهای مجدد در دیتابیس‌های قدیمی
+        add_columns(
+            db,
+            "order_channel_publications",
+            {
+                "target_chat_id": "TEXT"
+            }
+        )
 
         # =====================================
         # پیام‌های هر نوبت انتشار مجدد
@@ -1751,6 +1766,8 @@ def update_channel_publication(
         "deleted_at",
 
         "view_request_sent_at",
+
+        "target_chat_id",
 
         "error_message"
 
