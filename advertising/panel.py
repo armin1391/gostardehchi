@@ -2066,7 +2066,7 @@ def show_republication_options(bot, chat_id, order_id, channel_id):
     text = (
         f"📢 کانال: {record['channel_title'] or record['telegram_channel_id']}\n"
         f"🆔 سفارش: #{order_id}\n"
-        f"🔁 دفعات انتشار مجدد قبلی: {len(publications)}\n"
+        f"🔁 دفعات انتشار مجدد قبلی: {sum(1 for item in publications if item['published_at'] is not None)}\n"
     )
     buttons = []
 
