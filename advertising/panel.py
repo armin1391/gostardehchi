@@ -14,7 +14,6 @@ import jdatetime
 from database.database import connect
 from channels.identity import (
     resolve_channel_identity,
-    resolve_channel_target,
     get_verified_chat_id,
     channel_display_name
 )
