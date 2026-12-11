@@ -19,6 +19,7 @@ from database.database import (
     register_channel_views,
     get_channel_view_record,
     get_channel_publication,
+    get_channel_publications,
     save_publication_view_registration_state,
     get_publication_view_registration_state,
     remove_publication_view_registration_state,
@@ -644,6 +645,22 @@ def start_publication_view_registration(callback):
         bot.answer_callback_query(
             callback_id,
             "سین این نوبت انتشار قبلاً ثبت شده است.",
+            True
+        )
+        return
+
+    earlier_pending = any(
+        item["id"] < publication_id
+        and item["views_count"] is None
+        for item in get_channel_publications(
+            publication["order_channel_id"]
+        )
+    )
+
+    if earlier_pending:
+        bot.answer_callback_query(
+            callback_id,
+            "ابتدا تعداد سین نوبت‌های انتشار قبلی را ثبت کنید.",
             True
         )
         return
