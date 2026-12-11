@@ -2007,6 +2007,265 @@ def show_completed_orders(
     )
 
 
+def get_order_channel_by_id(order_channel_id):
+    db = get_connection()
+    try:
+        return db.execute(
+            """
+            SELECT oc.*, c.channel_id AS telegram_channel_id,
+                   c.title AS channel_title, c.username AS channel_username
+            FROM order_channels oc
+            JOIN channels c ON c.id = oc.channel_id
+            WHERE oc.id = ?
+            """,
+            (order_channel_id,)
+        ).fetchone()
+    finally:
+        db.close()
+
+
+def get_order_channel_for_republication(order_id, channel_id):
+    db = get_connection()
+    try:
+        return db.execute(
+            """
+            SELECT oc.*, c.channel_id AS telegram_channel_id,
+                   c.title AS channel_title, c.username AS channel_username
+            FROM order_channels oc
+            JOIN channels c ON c.id = oc.channel_id
+            WHERE oc.order_id = ? AND oc.channel_id = ?
+              AND oc.published_at IS NOT NULL
+            ORDER BY oc.id ASC LIMIT 1
+            """,
+            (order_id, channel_id)
+        ).fetchone()
+    finally:
+        db.close()
+
+
+def show_republication_options(bot, chat_id, order_id, channel_id):
+    from database.database import get_channel_publications
+
+    record = get_order_channel_for_republication(order_id, channel_id)
+    if not record:
+        send_text(bot, chat_id, "❌ سابقه انتشار این تبلیغ در کانال پیدا نشد.")
+        return
+
+    publications = get_channel_publications(record["id"])
+    active = [
+        item for item in publications
+        if item["deleted_at"] is None
+        and item["status"] not in ("deleted", "cancelled")
+    ]
+
+    text = (
+        f"📢 کانال: {record['channel_title'] or record['telegram_channel_id']}\n"
+        f"🆔 سفارش: #{order_id}\n"
+        f"🔁 دفعات انتشار مجدد قبلی: {len(publications)}\n"
+    )
+    buttons = []
+
+    if record["status"] != "deleted" or active:
+        text += (
+            "\n⚠️ این تبلیغ هنوز در کانال موجود است. "
+            "ابتدا آن را از همین کانال حذف کنید و سپس دوباره تلاش کنید."
+        )
+        buttons.append([button(
+            "🗑 حذف تبلیغ فقط از این کانال",
+            f"adpanel:repub_delete:{record['id']}"
+        )])
+    else:
+        text += "\n✅ تبلیغ از این کانال حذف شده است."
+        buttons.append([button(
+            "🔁 انتشار مجدد در همین کانال",
+            f"adpanel:repub_confirm:{record['id']}"
+        )])
+
+    buttons.append([button("🔙 بازگشت", f"adpanel:publish:{order_id}")])
+    send_text(bot, chat_id, text, buttons)
+
+
+def delete_latest_republication(bot, record):
+    from database.database import (
+        get_active_channel_publications,
+        get_channel_publication_messages,
+        update_channel_publication,
+        update_channel_publication_message
+    )
+
+    active = get_active_channel_publications(record["id"])
+    if not active:
+        return False
+
+    publication = active[-1]
+    publication_id = publication["id"]
+    target = record["telegram_channel_id"]
+    point_id = publication["point_message_id"]
+    admin_id = next((x for x in ADMIN_IDS if x), None)
+
+    if not target:
+        return False
+
+    # نقطه قبل از حذف، با همان سازوکار فوروارد فعلی برای مدیر ارسال می‌شود.
+    if point_id and not publication["admin_point_message_id"]:
+        if not admin_id:
+            return False
+        try:
+            forwarded = bot.forward_message(
+                chat_id=admin_id,
+                from_chat_id=target,
+                message_id=point_id
+            )
+            forwarded_id = get_message_id(forwarded)
+            if not forwarded_id:
+                return False
+            update_channel_publication(
+                publication_id,
+                admin_point_message_id=forwarded_id,
+                admin_chat_id=admin_id,
+                point_forwarded_at=datetime.now().isoformat()
+            )
+        except Exception:
+            logger.exception("Republication point forwarding failed.")
+            return False
+
+    success = True
+    messages = get_channel_publication_messages(publication_id)
+
+    for item in messages:
+        if item["status"] == "deleted":
+            continue
+        try:
+            result = bot.delete_message(
+                chat_id=target,
+                message_id=item["message_id"]
+            )
+            if result is not True:
+                success = False
+                update_channel_publication_message(
+                    item["id"],
+                    status="delete_failed",
+                    error_message="API حذف پیام را تأیید نکرد."
+                )
+            else:
+                update_channel_publication_message(
+                    item["id"],
+                    status="deleted",
+                    deleted_at=datetime.now().isoformat()
+                )
+        except Exception as error:
+            success = False
+            update_channel_publication_message(
+                item["id"],
+                status="delete_failed",
+                error_message=str(error)[:500]
+            )
+
+    if not success:
+        return False
+
+    update_channel_publication(
+        publication_id,
+        status="deleted",
+        deleted_at=datetime.now().isoformat(),
+        point_deleted_at=datetime.now().isoformat(),
+        banner_deleted_at=datetime.now().isoformat()
+    )
+
+    if point_id and admin_id:
+        bot.send_message(
+            admin_id,
+            "📊 ثبت تعداد سین انتشار مجدد\n\n"
+            f"🆔 سفارش: #{record['order_id']}\n"
+            f"🔁 نوبت انتشار: #{publication_id}",
+            reply_markup={"inline_keyboard": [[{
+                "text": "📊 ثبت سین",
+                "callback_data": f"views:publication:{publication_id}"
+            }]]}
+        )
+
+    return True
+
+
+def publish_republication(bot, chat_id, record):
+    from database.database import (
+        create_channel_publication,
+        add_channel_publication_message,
+        update_channel_publication
+    )
+
+    order = get_order(record["order_id"])
+    if not order or order["status"] not in ("approved", "in_progress"):
+        send_text(bot, chat_id, "❌ این سفارش آماده انتشار نیست.")
+        return
+
+    target = record["telegram_channel_id"]
+    banner_id = order["main_channel_banner_message_id"]
+    if not target or not banner_id:
+        send_text(bot, chat_id, "❌ اطلاعات کانال یا بنر سفارش کامل نیست.")
+        return
+
+    publication_id = create_channel_publication(record["id"], status="pending")
+    if not publication_id:
+        send_text(bot, chat_id, "❌ ایجاد نوبت انتشار ناموفق بود.")
+        return
+
+    point_id = None
+    banner_message_id = None
+    try:
+        point_id = get_message_id(bot.send_message(target, "."))
+        if not point_id:
+            raise RuntimeError("شناسه پیام نقطه دریافت نشد.")
+
+        add_channel_publication_message(
+            publication_id, "point", point_id, sort_order=0
+        )
+        update_channel_publication(
+            publication_id, point_message_id=point_id
+        )
+
+        banner_message_id = get_message_id(
+            bot.forward_message(target, MAIN_CHANNEL_ID, banner_id)
+        )
+        if not banner_message_id:
+            raise RuntimeError("شناسه پیام بنر دریافت نشد.")
+
+        add_channel_publication_message(
+            publication_id, "banner", banner_message_id, sort_order=1
+        )
+        update_channel_publication(
+            publication_id,
+            status="published",
+            published_at=datetime.now().isoformat()
+        )
+
+        send_text(
+            bot,
+            chat_id,
+            "✅ تبلیغ با موفقیت دوباره در همین کانال منتشر شد.\n\n"
+            f"📢 کانال: {record['channel_title'] or target}\n"
+            f"🔁 نوبت انتشار: #{publication_id}"
+        )
+    except Exception as error:
+        logger.exception("Republication failed | publication=%s", publication_id)
+        for message_id in (banner_message_id, point_id):
+            if message_id:
+                try:
+                    bot.delete_message(target, message_id)
+                except Exception:
+                    pass
+        update_channel_publication(
+            publication_id,
+            status="failed",
+            error_message=str(error)[:500]
+        )
+        send_text(
+            bot,
+            chat_id,
+            "❌ انتشار مجدد کامل نشد؛ پیام‌های ارسال‌شده تا حد امکان پاک شدند."
+        )
+
+
 # ==========================================
 # نمایش فهرست کانال‌ها برای انتشار
 # ==========================================
@@ -2144,7 +2403,21 @@ def show_publish_channels(
             f"🔄 تبلیغات در حال اجرا: {stats['running']}\n"
         )
 
-        if allowed:
+        existing_publication = get_order_channel_for_republication(
+            order_id,
+            channel_id
+        )
+
+        if existing_publication:
+            text += "🔁 این تبلیغ قبلاً در این کانال منتشر شده است.\n"
+            buttons.append([
+                button(
+                    f"🔁 {title[:30]}",
+                    f"adpanel:repub:{order_id}:{channel_id}"
+                )
+            ])
+
+        elif allowed:
 
             text += "🟢 وضعیت: آماده انتشار\n"
 
@@ -3173,6 +3446,74 @@ def handle_callback(bot, callback):
             )
 
             return   
+
+        if len(parts) == 4 and parts[1] == "repub":
+            show_republication_options(
+                bot, chat_id, int(parts[2]), int(parts[3])
+            )
+            return
+
+        if len(parts) == 3 and parts[1] == "repub_delete":
+            record_id = int(parts[2])
+            record = get_order_channel_by_id(record_id)
+            if not record:
+                send_text(bot, chat_id, "❌ اطلاعات انتشار پیدا نشد.")
+                return
+
+            if record["status"] != "deleted":
+                from advertising import cleanup
+                original = next(
+                    (item for item in cleanup.get_order_channels(record["order_id"])
+                     if item["id"] == record_id),
+                    None
+                )
+                if not original or not cleanup.delete_channel_message(
+                    bot, original, force=True
+                ):
+                    send_text(
+                        bot, chat_id,
+                        "❌ حذف تبلیغ از این کانال کامل نشد؛ انتشار مجدد انجام نشد."
+                    )
+                    return
+            elif not delete_latest_republication(bot, record):
+                send_text(bot, chat_id, "❌ حذف نوبت انتشار مجدد کامل نشد.")
+                return
+
+            send_text(
+                bot,
+                chat_id,
+                "این تبلیغ قبلاً منتشر شده و از این کانال حذف شده است. "
+                "آیا از انتشار مجدد آن مطمئن هستید؟",
+                [[
+                    button("✅ بله، منتشر کن", f"adpanel:repub_confirm:{record_id}"),
+                    button("❌ خیر", f"adpanel:repub_cancel:{record_id}")
+                ]]
+            )
+            return
+
+        if len(parts) == 3 and parts[1] == "repub_confirm":
+            record = get_order_channel_by_id(int(parts[2]))
+            if not record:
+                send_text(bot, chat_id, "❌ اطلاعات کانال پیدا نشد.")
+                return
+            # جلوگیری از انتشار مجدد تا وقتی نوبت قبلی هنوز فعال است.
+            from database.database import get_active_channel_publications
+            if record["status"] != "deleted" or get_active_channel_publications(record["id"]):
+                send_text(
+                    bot, chat_id,
+                    "⚠️ ابتدا تبلیغ را از این کانال حذف کنید."
+                )
+                return
+            publish_republication(bot, chat_id, record)
+            return
+
+        if len(parts) == 3 and parts[1] == "repub_cancel":
+            record = get_order_channel_by_id(int(parts[2]))
+            if record:
+                show_republication_options(
+                    bot, chat_id, record["order_id"], record["channel_id"]
+                )
+            return
 
         # نمایش کانال‌ها برای انتشار
 
