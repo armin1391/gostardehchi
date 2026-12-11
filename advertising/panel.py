@@ -2046,6 +2046,11 @@ def get_order_channel_for_republication(order_id, channel_id):
 def show_republication_options(bot, chat_id, order_id, channel_id):
     from database.database import get_channel_publications
 
+    order = get_order(order_id)
+    if not order or order["ad_type"] in ("night", "counting"):
+        send_text(bot, chat_id, "⚠️ این نوع تبلیغ از مسیر انتشار مجدد پشتیبانی نمی‌کند.")
+        return
+
     record = get_order_channel_for_republication(order_id, channel_id)
     if not record:
         send_text(bot, chat_id, "❌ سابقه انتشار این تبلیغ در کانال پیدا نشد.")
@@ -2197,7 +2202,10 @@ def publish_republication(bot, chat_id, record):
     )
 
     order = get_order(record["order_id"])
-    if not order or order["status"] not in ("approved", "in_progress"):
+    if not order or order["ad_type"] in ("night", "counting"):
+        send_text(bot, chat_id, "⚠️ این نوع تبلیغ از مسیر انتشار مجدد پشتیبانی نمی‌کند.")
+        return
+    if order["status"] not in ("approved", "in_progress"):
         send_text(bot, chat_id, "❌ این سفارش آماده انتشار نیست.")
         return
 
@@ -2432,7 +2440,7 @@ def show_publish_channels(
             channel_id
         )
 
-        if existing_publication:
+        if existing_publication and order["ad_type"] != "night":
             text += "🔁 این تبلیغ قبلاً در این کانال منتشر شده است.\n"
             buttons.append([
                 button(
@@ -3480,6 +3488,9 @@ def handle_callback(bot, callback):
         if len(parts) == 3 and parts[1] == "repub_delete":
             record_id = int(parts[2])
             record = get_order_channel_by_id(record_id)
+            if record and get_order(record["order_id"])["ad_type"] in ("night", "counting"):
+                send_text(bot, chat_id, "⚠️ این نوع تبلیغ از مسیر انتشار مجدد پشتیبانی نمی‌کند.")
+                return
             if not record:
                 send_text(bot, chat_id, "❌ اطلاعات انتشار پیدا نشد.")
                 return
