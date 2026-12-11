@@ -811,6 +811,7 @@ def submit_channel(bot, user_id, chat_id, data):
                 owner_id,
                 channel_id,
                 channel_link,
+                telegram_chat_id,
                 average_views,
                 members,
                 daily_capacity,
@@ -819,11 +820,12 @@ def submit_channel(bot, user_id, chat_id, data):
                 status,
                 submitted_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
         """, (
             user_id,
             link,
             link,
+            str(data.get("channel_api_id") or "") or None,
             data["average_views"],
             data["members"],
             daily_capacity,
