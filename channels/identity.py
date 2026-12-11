@@ -22,9 +22,42 @@ def resolve_channel_target(bot, channel):
     if not channel:
         return None
 
-    saved_target = get_value(channel, "telegram_chat_id")
+    saved_target = get_value(channel, "target_chat_id") or get_value(
+        channel,
+        "telegram_chat_id"
+    )
+
+    # شناسه ذخیره‌شده را در حالت عادی حفظ می‌کنیم؛ فقط خطای قطعی
+    # نبودن چت اجازه می‌دهد لینک فعلی دوباره بررسی شود.
+    stale_saved_target = None
     if saved_target:
-        return saved_target
+        try:
+            checked, check_error = bot.get_chat_with_error(saved_target)
+        except Exception:
+            return saved_target
+
+        if isinstance(checked, dict) and checked.get("id"):
+            return str(checked["id"])
+
+        description = str(
+            (check_error or {}).get("description", "")
+        ).lower()
+
+        not_found = any(
+            phrase in description
+            for phrase in (
+                "chat not found",
+                "channel not found",
+                "not found",
+                "chat_id_invalid",
+                "invalid chat"
+            )
+        )
+
+        if not not_found:
+            return saved_target
+
+        stale_saved_target = str(saved_target)
 
     channel_row_id = (
         get_value(channel, "partner_channel_id")
@@ -63,9 +96,14 @@ def resolve_channel_target(bot, channel):
                       AND (
                           telegram_chat_id IS NULL
                           OR telegram_chat_id = ''
+                          OR telegram_chat_id = ?
                       )
                     """,
-                    (str(real_chat_id), channel_row_id)
+                    (
+                        str(real_chat_id),
+                        channel_row_id,
+                        stale_saved_target
+                    )
                 )
                 db.commit()
 
