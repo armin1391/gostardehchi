@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_target, resolve_channel_identity, channel_display_name
+from channels.identity import resolve_channel_identity, channel_display_name
 
 from config import ADMIN_IDS
 
