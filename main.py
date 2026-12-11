@@ -365,6 +365,26 @@ def start_view_registration(callback):
 
     try:
 
+        db.execute("BEGIN IMMEDIATE")
+
+        publication_state = db.execute(
+            """
+            SELECT admin_id
+            FROM publication_view_registration_states
+            WHERE admin_id = ?
+            """,
+            (admin_id,)
+        ).fetchone()
+
+        if publication_state:
+            db.rollback()
+            bot.answer_callback_query(
+                callback_id,
+                "ابتدا ثبت سین انتشار مجدد قبلی را تمام کنید.",
+                True
+            )
+            return
+
         db.execute(
             """
             INSERT INTO view_registration_states (
