@@ -27,6 +27,7 @@ from database.database import (
 )
 
 from channels import register
+from channels.identity import sync_channel_metadata
 from channels import owner_panel
 
 from orders import purchase
@@ -1399,6 +1400,19 @@ def handle_update(update):
 
         handle_message(message)
 
+        return
+
+    # بله در صورت انتشار پیام جدید در کانال، اطلاعات چت را ارسال می‌کند.
+    # این رویداد برای هماهنگ‌کردن خودکار شناسه و یوزرنیم کانال‌ها استفاده می‌شود.
+    channel_post = (
+        update.get("channel_post")
+        or update.get("edited_channel_post")
+    )
+
+    if channel_post:
+        sync_channel_metadata(
+            channel_post.get("chat") or {}
+        )
         return
 
     callback = update.get("callback_query")
