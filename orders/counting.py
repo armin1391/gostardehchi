@@ -1258,6 +1258,21 @@ def fail_counting_dot(
         )
 
 
+def has_counting_step_messages(order_channel_id):
+    with connect() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM order_channel_messages
+            WHERE order_channel_id = ?
+              AND message_type != 'counting_dot'
+            LIMIT 1
+            """,
+            (order_channel_id,)
+        ).fetchone()
+        return bool(row)
+
+
 # ==========================================
 # اطمینان از وجود نقطه یگانه کانال
 # ==========================================
@@ -1330,7 +1345,7 @@ def ensure_counting_dot(
             previous_snapshot
             and str(previous_snapshot) != str(target_snapshot)
         ):
-            previous_messages = get_counting_messages(
+            previous_messages = has_counting_step_messages(
                 order_channel_id
             )
             if previous_messages:
