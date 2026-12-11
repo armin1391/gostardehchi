@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 from database.database import (
     connect,
     get_setting,
-    permanently_delete_channel
+    permanently_delete_channel,
+    get_channel_republication_view_records
 )
 
 from config import ADMIN_IDS
@@ -1739,7 +1740,13 @@ def get_weekly_channel_data(channel_id):
 
         """, (channel_id,)).fetchall()
 
-        return rows
+        # سین خالص انتشارهای مجدد نیز در گزارش هفتگی
+        # نمایش داده می‌شود؛ برای آن درآمد جداگانه نداریم.
+        republication_rows = get_channel_republication_view_records(
+            channel_id
+        )
+
+        return list(rows) + list(republication_rows)
 
     finally:
         db.close()
