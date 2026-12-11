@@ -390,6 +390,15 @@ def delete_channel_as_admin(bot, chat_id, message_id, channel_id):
                 """, (channel_id, owner_id))
                 db.commit()
                 result = permanently_delete_channel(channel_id, owner_id)
+
+                # به‌روزرسانی فوری آمار عمومی پس از خروج کانال از وضعیت فعال
+                try:
+                    import network_statistics
+                    network_statistics.refresh_statistics(force=True)
+                except Exception:
+                    logger.exception(
+                        "Could not refresh network statistics after channel removal."
+                    )
         except Exception:
             db.rollback()
             logger.exception(
