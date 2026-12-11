@@ -25,3 +25,16 @@ jobs:
 
       - name: Run republication database tests
         run: python -m unittest discover -s tests -v
+
+      - name: Install static analyzer
+        run: python -m pip install pyflakes
+
+      - name: Check changed core modules for undefined names
+        run: >-
+          python -m pyflakes
+          advertising/panel.py
+          advertising/cleanup.py
+          database/database.py
+          main.py
+          channels/owner_panel.py
+          tests/test_republication_views.py
