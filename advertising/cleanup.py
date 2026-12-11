@@ -2118,6 +2118,7 @@ def delete_channel_publications(
         if (
             point_id
             and admin_id
+            and publication["views_count"] is None
             and not publication["view_request_sent_at"]
         ):
             try:
