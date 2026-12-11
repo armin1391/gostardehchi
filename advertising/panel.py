@@ -3638,14 +3638,13 @@ def handle_callback(bot, callback):
                      if item["id"] == record_id),
                     None
                 )
-                if not original or not cleanup.delete_channel_message(
-                    bot, original, force=True
-                ):
-                    send_text(
-                        bot, chat_id,
-                        "❌ حذف تبلیغ از این کانال کامل نشد؛ انتشار مجدد انجام نشد."
+                # حذف همچنان با منطق فعلی انجام می‌شود؛
+                # اگر پیام قبلاً خارج از ربات حذف شده باشد، شکست API
+                # نباید مانع نمایش تأیید انتشار مجدد شود.
+                if original:
+                    cleanup.delete_channel_message(
+                        bot, original, force=True
                     )
-                    return
             else:
                 from database.database import get_active_channel_publications
                 while get_active_channel_publications(record_id):
