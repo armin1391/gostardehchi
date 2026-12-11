@@ -114,6 +114,45 @@ class ChannelIdentityTests(unittest.TestCase):
         self.assertEqual(channel["telegram_chat_id"], "-1002")
         self.assertEqual(channel["title"], "Updated title")
 
+    def test_changed_username_is_refreshed_from_stable_chat_id(self):
+        bot = FakeBot({
+            "-1001": {
+                "id": -1001,
+                "type": "channel",
+                "username": "newnews",
+                "title": "Renamed channel"
+            }
+        })
+
+        result = identity.resolve_channel_identity(
+            bot,
+            self.get_channel(),
+            use_snapshot=False
+        )
+
+        self.assertEqual(result["chat_id"], "-1001")
+        self.assertEqual(result["send_target"], "@newnews")
+        channel = self.get_channel()
+        self.assertEqual(channel["username"], "newnews")
+        self.assertEqual(channel["channel_link"], "@newnews")
+
+    def test_channel_post_updates_username_by_stable_chat_id(self):
+        bot = FakeBot()
+        updated = identity.sync_channel_metadata(
+            bot,
+            {
+                "id": -1001,
+                "type": "channel",
+                "username": "newnews",
+                "title": "Renamed channel"
+            }
+        )
+
+        self.assertTrue(updated)
+        channel = self.get_channel()
+        self.assertEqual(channel["username"], "newnews")
+        self.assertEqual(channel["channel_link"], "@newnews")
+
     def test_snapshot_is_preserved_for_historical_publication(self):
         bot = FakeBot()
         result = identity.resolve_channel_identity(
