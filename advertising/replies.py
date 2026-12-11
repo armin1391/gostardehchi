@@ -386,7 +386,7 @@ def get_published_channels(order_id):
         target_column = None
 
         for column in (
-            "telegram_channel_id",
+            "telegram_chat_id",
             "channel_id",
             "chat_id"
         ):
@@ -420,8 +420,8 @@ def get_published_channels(order_id):
         username_column = None
 
         for column in (
-            "channel_link",
             "username",
+            "channel_link",
             "channel_username"
         ):
 
@@ -436,9 +436,17 @@ def get_published_channels(order_id):
                 "ستون شناسه واقعی کانال در جدول channels پیدا نشد."
             )
 
-        target_expression = (
-            f"c.{target_column}"
-        )
+        if (
+            "channel_id" in channel_columns
+            and "telegram_chat_id" in channel_columns
+        ):
+            target_expression = (
+                "COALESCE(oc.target_chat_id, c.channel_id, c.telegram_chat_id)"
+            )
+        else:
+            target_expression = (
+                f"COALESCE(oc.target_chat_id, c.{target_column})"
+            )
 
         title_expression = (
             f"c.{title_column}"
@@ -1094,7 +1102,7 @@ def show_reply_channels(
         title = (
             channel["channel_title"]
             or channel["channel_username"]
-            or f"کانال {channel['channel_id']}"
+            or "کانال بدون نام"
         )
 
         if (
@@ -1339,7 +1347,7 @@ def handle_all_channels(
         title = (
             channel["channel_title"]
             or channel["channel_username"]
-            or f"کانال {channel['channel_id']}"
+            or "کانال بدون نام"
         )
 
         if result.get("success"):
