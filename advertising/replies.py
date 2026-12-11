@@ -454,11 +454,17 @@ def get_published_channels(order_id):
             else "NULL"
         )
 
-        username_expression = (
-            f"c.{username_column}"
-            if username_column
-            else "NULL"
-        )
+        if (
+            "username" in channel_columns
+            and "channel_link" in channel_columns
+        ):
+            username_expression = "COALESCE(c.username, c.channel_link)"
+        else:
+            username_expression = (
+                f"c.{username_column}"
+                if username_column
+                else "NULL"
+            )
 
         query = f"""
             SELECT
