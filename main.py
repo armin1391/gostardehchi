@@ -620,10 +620,30 @@ def start_publication_view_registration(callback):
 
     publication = get_channel_publication(publication_id)
 
-    if not publication or publication["views_count"] is not None:
+    if not publication:
         bot.answer_callback_query(
             callback_id,
-            "این نوبت انتشار پیدا نشد یا سین آن قبلاً ثبت شده است.",
+            "این نوبت انتشار پیدا نشد.",
+            True
+        )
+        return
+
+    original_record = get_channel_view_record(
+        publication["order_channel_id"]
+    )
+
+    if not original_record or original_record["views_count"] is None:
+        bot.answer_callback_query(
+            callback_id,
+            "ابتدا تعداد سین انتشار اصلی این تبلیغ را ثبت کنید.",
+            True
+        )
+        return
+
+    if publication["views_count"] is not None:
+        bot.answer_callback_query(
+            callback_id,
+            "سین این نوبت انتشار قبلاً ثبت شده است.",
             True
         )
         return
