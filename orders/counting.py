@@ -1582,7 +1582,32 @@ def send_step_to_channel(
         ).fetchone()
 
     if target_row and target_row["target_chat_id"]:
-        channel_id = target_row["target_chat_id"]
+        target_snapshot = str(target_row["target_chat_id"])
+
+        live_identity = resolve_channel_identity(
+            bot,
+            order_channel,
+            use_snapshot=False
+        )
+        if not live_identity:
+            logger.error(
+                "Counting channel identity could not be refreshed | order=%s | record=%s",
+                order_id,
+                order_channel_id
+            )
+            return False
+
+        if str(live_identity["chat_id"]) != target_snapshot:
+            logger.error(
+                "Counting channel identity changed during active sequence | order=%s | record=%s | old=%s | new=%s",
+                order_id,
+                order_channel_id,
+                target_snapshot,
+                live_identity["chat_id"]
+            )
+            return False
+
+        channel_id = live_identity["send_target"]
 
     if not channel_id:
         return False
