@@ -139,6 +139,10 @@ def resolve_channel_target(bot, channel):
     # اگر API موقتاً در دسترس نبود، رفتار قبلی برای کانال‌های قدیمی حفظ می‌شود.
     return (
         get_value(channel, "legacy_channel_id")
-        or get_value(channel, "channel_id")
+        or (
+            None
+            if get_value(channel, "partner_channel_id")
+            else get_value(channel, "channel_id")
+        )
         or get_value(channel, "username")
     )
