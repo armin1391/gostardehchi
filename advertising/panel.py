@@ -2124,12 +2124,14 @@ def delete_latest_republication(bot, record):
             forwarded_id = get_message_id(forwarded)
             if not forwarded_id:
                 return False
-            update_channel_publication(
+            saved = update_channel_publication(
                 publication_id,
                 admin_point_message_id=forwarded_id,
                 admin_chat_id=admin_id,
                 point_forwarded_at=datetime.now().isoformat()
             )
+            if not saved:
+                return False
         except Exception:
             logger.exception("Republication point forwarding failed.")
             return False
