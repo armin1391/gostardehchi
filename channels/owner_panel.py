@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 
 from database.database import (
     connect,
-    get_setting,
     permanently_delete_channel,
     get_channel_republication_view_records
 )
