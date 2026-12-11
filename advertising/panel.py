@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import jdatetime
 
 from database.database import connect
+from channels.identity import resolve_channel_target
 from config import ADMIN_IDS, MAIN_CHANNEL_ID
 
 
@@ -666,7 +667,8 @@ def save_channel_result(
     status,
     message_id=None,
     error_message=None,
-    point_message_id=None
+    point_message_id=None,
+    target_chat_id=None
 ):
 
     db = get_connection()
@@ -716,6 +718,11 @@ def save_channel_result(
                 SET
                     status = ?,
 
+                    target_chat_id = COALESCE(
+                        ?,
+                        target_chat_id
+                    ),
+
                     message_id = COALESCE(
                         ?,
                         message_id
@@ -739,6 +746,7 @@ def save_channel_result(
                 """,
                 (
                     status,
+                    target_chat_id,
                     message_id,
                     point_message_id,
                     status,
@@ -761,11 +769,12 @@ def save_channel_result(
                     message_id,
                     point_message_id,
                     published_at,
-                    error_message
+                    error_message,
+                    target_chat_id
 
                 )
 
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 
                 """,
                 (
@@ -775,7 +784,8 @@ def save_channel_result(
                     message_id,
                     point_message_id,
                     now if status == "published" else None,
-                    error_message
+                    error_message,
+                    target_chat_id
                 )
             )
 
@@ -920,7 +930,10 @@ def forward_banner(
 
         return False, reason
 
-    target_channel = channel["channel_id"]
+    target_channel = resolve_channel_target(
+        bot,
+        channel
+    )
 
     if not target_channel:
 
@@ -977,7 +990,8 @@ def forward_banner(
                 channel_id,
                 "failed",
                 point_message_id=point_message_id,
-                error_message="پیام نقطه ارسال شده؛ انتشار بنر در انتظار انجام است."
+                error_message="پیام نقطه ارسال شده؛ انتشار بنر در انتظار انجام است.",
+                target_chat_id=str(target_channel)
             )
 
             if not saved_point:
@@ -1044,7 +1058,8 @@ def forward_banner(
             channel_id,
             "published",
             message_id=message_id,
-            point_message_id=point_message_id
+            point_message_id=point_message_id,
+            target_chat_id=str(target_channel)
         )
 
         if not saved:
@@ -1372,7 +1387,7 @@ def get_order_channel_details(order_id):
             SELECT
                 oc.*,
                 c.title AS channel_title,
-                c.channel_id AS telegram_channel_id,
+                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
                 c.channel_link,
                 c.username AS channel_username
 
@@ -2049,7 +2064,7 @@ def get_order_channel_by_id(order_channel_id):
     try:
         return db.execute(
             """
-            SELECT oc.*, c.channel_id AS telegram_channel_id,
+            SELECT oc.*, COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
                    c.title AS channel_title, c.username AS channel_username
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
@@ -2066,7 +2081,7 @@ def get_order_channel_for_republication(order_id, channel_id):
     try:
         return db.execute(
             """
-            SELECT oc.*, c.channel_id AS telegram_channel_id,
+            SELECT oc.*, COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
                    c.title AS channel_title, c.username AS channel_username
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
@@ -2295,13 +2310,12 @@ def publish_republication(bot, chat_id, record):
         send_text(bot, chat_id, "❌ این سفارش آماده انتشار نیست.")
         return
 
-    target = record["telegram_channel_id"]
     banner_id = order["main_channel_banner_message_id"]
-    if not target or not banner_id:
-        send_text(bot, chat_id, "❌ اطلاعات کانال یا بنر سفارش کامل نیست.")
+    if not banner_id:
+        send_text(bot, chat_id, "❌ بنر سفارش پیدا نشد.")
         return
 
-    # انتشار مجدد نیز باید ظرفیت روزانه و هفتگی کانال را رعایت کند.
+    # شناسه مقصد با API بله تأیید و برای کانال‌های قدیمی ذخیره می‌شود.
     db = get_connection()
     try:
         channel = db.execute(
@@ -2313,6 +2327,11 @@ def publish_republication(bot, chat_id, record):
 
     if not channel:
         send_text(bot, chat_id, "❌ کانال فعال پیدا نشد.")
+        return
+
+    target = resolve_channel_target(bot, channel)
+    if not target:
+        send_text(bot, chat_id, "❌ شناسه مقصد کانال قابل تأیید نیست.")
         return
 
     allowed, stats, reason = get_channel_capacity(channel)
@@ -2329,6 +2348,13 @@ def publish_republication(bot, chat_id, record):
     publication_id = create_channel_publication(record["id"], status="pending")
     if not publication_id:
         send_text(bot, chat_id, "❌ ایجاد نوبت انتشار ناموفق بود.")
+        return
+
+    if not update_channel_publication(
+        publication_id,
+        target_chat_id=str(target)
+    ):
+        send_text(bot, chat_id, "❌ ذخیره شناسه مقصد انتشار ناموفق بود.")
         return
 
     point_id = None
