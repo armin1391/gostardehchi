@@ -3527,9 +3527,16 @@ def handle_callback(bot, callback):
                         "❌ حذف تبلیغ از این کانال کامل نشد؛ انتشار مجدد انجام نشد."
                     )
                     return
-            elif not delete_latest_republication(bot, record):
-                send_text(bot, chat_id, "❌ حذف نوبت انتشار مجدد کامل نشد.")
-                return
+            else:
+                from database.database import get_active_channel_publications
+                while get_active_channel_publications(record_id):
+                    if not delete_latest_republication(bot, record):
+                        send_text(
+                            bot,
+                            chat_id,
+                            "❌ حذف نوبت انتشار مجدد کامل نشد."
+                        )
+                        return
 
             send_text(
                 bot,
