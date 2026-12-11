@@ -2160,6 +2160,27 @@ def register_publication_views(
             db.rollback()
             return False
 
+        # ثبت سین نوبت‌ها باید به ترتیب انجام شود تا
+        # هیچ نوبت ثبت‌نشده‌ای از محاسبه نوبت بعد جا نماند.
+        earlier_pending = db.execute(
+            """
+            SELECT id
+            FROM order_channel_publications
+            WHERE order_channel_id = ?
+              AND id < ?
+              AND views_count IS NULL
+            LIMIT 1
+            """,
+            (
+                publication["order_channel_id"],
+                publication_id
+            )
+        ).fetchone()
+
+        if earlier_pending:
+            db.rollback()
+            return False
+
         # هر نوبت انتشار فقط یک بار ثبت سین می‌شود.
         if publication["views_count"] is not None:
 
