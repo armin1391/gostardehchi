@@ -1527,6 +1527,24 @@ def create_channel_publication(
             db.rollback()
             return None
 
+        # جلوگیری اتمیک از ایجاد دو نوبت فعال برای یک کانال
+        # حتی اگر مدیر دکمه انتشار را چند بار هم‌زمان بزند.
+        active = db.execute(
+            """
+            SELECT id
+            FROM order_channel_publications
+            WHERE order_channel_id = ?
+              AND deleted_at IS NULL
+              AND status NOT IN ('deleted', 'cancelled')
+            LIMIT 1
+            """,
+            (order_channel_id,)
+        ).fetchone()
+
+        if active:
+            db.rollback()
+            return None
+
         cursor = db.execute(
             """
             INSERT INTO order_channel_publications (
@@ -2135,6 +2153,8 @@ def register_publication_views(
 
                 p.views_count,
 
+                p.published_at,
+
                 oc.views_count AS original_views_count
 
             FROM order_channel_publications p
@@ -2149,6 +2169,13 @@ def register_publication_views(
         ).fetchone()
 
         if not publication:
+
+            db.rollback()
+            return False
+
+        # فقط نوبت‌هایی که واقعاً در کانال منتشر شده‌اند
+        # امکان ثبت سین دارند؛ تلاش ناموفق انتشار قابل ثبت نیست.
+        if publication["published_at"] is None:
 
             db.rollback()
             return False
@@ -2203,6 +2230,8 @@ def register_publication_views(
             WHERE order_channel_id = ?
 
               AND id < ?
+
+              AND published_at IS NOT NULL
 
               AND views_count IS NOT NULL
 
