@@ -68,7 +68,7 @@ def _bot_is_channel_admin(bot, chat_id):
         if not isinstance(bot_info, dict) or not bot_info.get("id"):
             return False
 
-        member, error = bot.get_chat_member_with_error(
+        member, _ = bot.get_chat_member_with_error(
             chat_id,
             bot_info["id"]
         )
@@ -181,7 +181,7 @@ def resolve_channel_identity(bot, channel, use_snapshot=True):
 
     for candidate in candidates:
         try:
-            result, error = bot.get_chat_with_error(candidate)
+            result, _ = bot.get_chat_with_error(candidate)
         except Exception:
             logger.debug(
                 "Channel identity lookup raised an exception | candidate=%s",
@@ -253,7 +253,7 @@ def get_verified_chat_id(bot, target):
         return None
 
     try:
-        result, error = bot.get_chat_with_error(target)
+        result, _ = bot.get_chat_with_error(target)
     except Exception:
         return None
 
@@ -282,9 +282,6 @@ def sync_channel_metadata(bot, chat):
     chat_id = str(chat["id"])
     username = str(chat.get("username") or "").lstrip("@") or None
     title = chat.get("title")
-
-    if not _bot_is_channel_admin(bot, chat_id):
-        return False
 
     db = connect()
     try:
