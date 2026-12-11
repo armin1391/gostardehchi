@@ -1281,7 +1281,7 @@ def ensure_counting_dot(
             return None
 
         try:
-            verified, verify_error = bot.get_chat_with_error(
+            verified, _ = bot.get_chat_with_error(
                 legacy_target
             )
         except Exception:
