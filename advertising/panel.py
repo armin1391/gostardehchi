@@ -546,6 +546,24 @@ def get_channel_stats(channel_id):
             )
         ).fetchone()[0]
 
+        # نوبت‌های انتشار مجدد نیز ظرفیت روزانه و هفتگی کانال
+        # را مصرف می‌کنند؛ تعداد سفارش‌های درحال‌اجرا تغییر نمی‌کند.
+        daily_republication_count = db.execute(
+            """
+            SELECT COUNT(*)
+            FROM order_channel_publications p
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+            WHERE oc.channel_id = ?
+              AND p.published_at IS NOT NULL
+              AND p.published_at >= ?
+            """,
+            (
+                channel_id,
+                day_start.isoformat()
+            )
+        ).fetchone()[0]
+
         weekly_count = db.execute(
             """
             SELECT COUNT(*)
@@ -562,6 +580,25 @@ def get_channel_stats(channel_id):
                 week_start.isoformat()
             )
         ).fetchone()[0]
+
+        weekly_republication_count = db.execute(
+            """
+            SELECT COUNT(*)
+            FROM order_channel_publications p
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+            WHERE oc.channel_id = ?
+              AND p.published_at IS NOT NULL
+              AND p.published_at >= ?
+            """,
+            (
+                channel_id,
+                week_start.isoformat()
+            )
+        ).fetchone()[0]
+
+        daily_count += daily_republication_count
+        weekly_count += weekly_republication_count
 
         running_count = db.execute(
             """
@@ -2262,6 +2299,31 @@ def publish_republication(bot, chat_id, record):
     banner_id = order["main_channel_banner_message_id"]
     if not target or not banner_id:
         send_text(bot, chat_id, "❌ اطلاعات کانال یا بنر سفارش کامل نیست.")
+        return
+
+    # انتشار مجدد نیز باید ظرفیت روزانه و هفتگی کانال را رعایت کند.
+    db = get_connection()
+    try:
+        channel = db.execute(
+            "SELECT * FROM channels WHERE id = ? AND status = 'active'",
+            (record["channel_id"],)
+        ).fetchone()
+    finally:
+        db.close()
+
+    if not channel:
+        send_text(bot, chat_id, "❌ کانال فعال پیدا نشد.")
+        return
+
+    allowed, stats, reason = get_channel_capacity(channel)
+    if not allowed:
+        send_text(
+            bot,
+            chat_id,
+            "❌ امکان انتشار مجدد وجود ندارد.\n\n"
+            f"📢 کانال: {record['channel_title'] or target}\n"
+            f"علت: {reason}"
+        )
         return
 
     publication_id = create_channel_publication(record["id"], status="pending")
