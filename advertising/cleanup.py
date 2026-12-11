@@ -2088,7 +2088,11 @@ def delete_channel_publications(
         point_id = publication["point_message_id"]
         admin_id = get_admin_id()
 
-        if point_id and not publication["admin_point_message_id"]:
+        if (
+            point_id
+            and publication["published_at"] is not None
+            and not publication["admin_point_message_id"]
+        ):
             if not admin_id:
                 return False
             try:
@@ -2117,6 +2121,7 @@ def delete_channel_publications(
 
         if (
             point_id
+            and publication["published_at"] is not None
             and admin_id
             and publication["views_count"] is None
             and not publication["view_request_sent_at"]
