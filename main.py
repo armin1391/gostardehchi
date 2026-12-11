@@ -1411,6 +1411,7 @@ def handle_update(update):
 
     if channel_post:
         sync_channel_metadata(
+            bot,
             channel_post.get("chat") or {}
         )
         return
