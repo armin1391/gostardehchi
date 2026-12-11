@@ -62,6 +62,40 @@ def channel_display_name(channel, default="کانال خصوصی"):
     return default
 
 
+def _bot_is_channel_admin(bot, chat_id):
+    try:
+        bot_info = bot.get_me()
+        if not isinstance(bot_info, dict) or not bot_info.get("id"):
+            return False
+
+        member, error = bot.get_chat_member_with_error(
+            chat_id,
+            bot_info["id"]
+        )
+    except Exception:
+        logger.debug(
+            "Could not verify bot channel membership | chat_id=%s",
+            chat_id,
+            exc_info=True
+        )
+        return False
+
+    if not isinstance(member, dict):
+        return False
+
+    status = member.get("status")
+    if status == "creator":
+        return True
+
+    if status != "administrator":
+        return False
+
+    return (
+        member.get("can_post_messages") is True
+        and member.get("can_delete_messages") is True
+    )
+
+
 def _save_channel_identity(channel_row_id, chat_id, username, title):
     if not channel_row_id:
         return
@@ -166,6 +200,13 @@ def resolve_channel_identity(bot, channel, use_snapshot=True):
             continue
 
         if chat_type and chat_type != "channel":
+            continue
+
+        if not _bot_is_channel_admin(bot, real_chat_id):
+            logger.warning(
+                "Bot is not an administrator with required access | channel=%s",
+                row_id or candidate
+            )
             continue
 
         username = result.get("username")
