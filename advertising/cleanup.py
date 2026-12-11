@@ -1446,7 +1446,12 @@ def delete_channel_message(
             channel
         )
 
-        return True
+        # پاک‌سازی نوبت‌های انتشار مجدد حتی اگر انتشار اصلی
+        # در اجرای قبلی حذف شده باشد.
+        return delete_channel_publications(
+            bot,
+            record_id
+        )
 
     if not can_retry(record_id, force):
         return False
@@ -1647,6 +1652,14 @@ def delete_channel_message(
             # ریپلای فقط بعد از ثبت موفق حذف بنر پاک می‌شود.
             # خطای این تابع روی نتیجه حذف بنر اثر ندارد.
             delete_channel_reply(bot, channel)
+
+            # حذف خودکار و دستی انتشار اصلی باید تمام نوبت‌های
+            # انتشار مجدد همان کانال را نیز پاک کند.
+            if not delete_channel_publications(
+                bot,
+                record_id
+            ):
+                return False
 
         return saved
 
