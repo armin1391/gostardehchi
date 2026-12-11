@@ -363,11 +363,6 @@ def delete_channel_as_admin(bot, chat_id, message_id, channel_id):
 
     if not channel or channel["status"] != "active":
         result_text = "❌ کانال فعال پیدا نشد یا قبلاً حذف شده است."
-    elif owner_panel.channel_has_active_ads(channel_id):
-        result_text = (
-            "⛔ حذف انجام نشد؛ این کانال هنوز تبلیغ فعال دارد.\n"
-            "پس از پایان تبلیغات دوباره اقدام کنید."
-        )
     else:
         owner_id = channel["owner_id"]
         db = connect()
@@ -389,7 +384,7 @@ def delete_channel_as_admin(bot, chat_id, message_id, channel_id):
                     WHERE id = ? AND owner_id = ?
                 """, (channel_id, owner_id))
                 db.commit()
-                result = permanently_delete_channel(channel_id, owner_id)
+                result = permanently_delete_channel(channel_id, owner_id, force=True)
 
                 # به‌روزرسانی فوری آمار عمومی پس از خروج کانال از وضعیت فعال
                 try:
