@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_target
+from channels.identity import resolve_channel_target, resolve_channel_identity
 from config import MAIN_CHANNEL_ID
 
 
@@ -592,10 +592,16 @@ def publish_to_channel(bot, order_id, channel):
     # اطلاعات کانال
     channel_id = channel.get("id")
 
-    target_channel = get_target_channel_id(channel, bot=bot)
+    target_identity = resolve_channel_identity(
+        bot,
+        channel,
+        use_snapshot=False
+    )
+    if not channel_id or not target_identity:
+        return False, "هویت فعلی کانال از API بله قابل تأیید نیست."
 
-    if not channel_id or not target_channel:
-        return False, "اطلاعات کانال کامل نیست."
+    target_channel = target_identity["send_target"]
+    target_snapshot = target_identity["chat_id"]
 
     # بررسی انتشار قبلی
     existing = get_existing_order_channel(
@@ -660,7 +666,7 @@ def publish_to_channel(bot, order_id, channel):
             order_id,
             channel_id,
             point_message_id,
-            target_chat_id=str(target_channel)
+            target_chat_id=target_snapshot
         )
 
         # ----------------------------------
@@ -693,7 +699,7 @@ def publish_to_channel(bot, order_id, channel):
             point_message_id=point_message_id,
             publish_at=schedule["publish_at"],
             delete_at=schedule["delete_at"],
-            target_chat_id=str(target_channel)
+            target_chat_id=target_snapshot
         )
 
         logger.info(
