@@ -1304,11 +1304,16 @@ def ensure_counting_dot(
         channel_id = str(verified["id"])
         target_snapshot = channel_id
 
+    elif existing and order_channel["target_chat_id"]:
+        # اگر نقطه قبلی وجود دارد، مقصد تاریخی آن تغییر نمی‌کند.
+        channel_id = str(order_channel["target_chat_id"])
+        target_snapshot = channel_id
+
     else:
         target_identity = resolve_channel_identity(
             bot,
             order_channel,
-            use_snapshot=True
+            use_snapshot=False
         )
         if not target_identity:
             logger.error(
@@ -1317,8 +1322,46 @@ def ensure_counting_dot(
             )
             return None
 
-        channel_id = target_identity["send_target"]
+        previous_snapshot = order_channel["target_chat_id"]
         target_snapshot = target_identity["chat_id"]
+        channel_id = target_identity["send_target"]
+
+        if (
+            previous_snapshot
+            and str(previous_snapshot) != str(target_snapshot)
+        ):
+            previous_messages = get_counting_messages(
+                order_channel_id
+            )
+            if previous_messages:
+                logger.error(
+                    "Counting destination changed after sequence messages exist | record=%s",
+                    order_channel_id
+                )
+                return None
+
+            with connect() as conn:
+                updated = conn.execute(
+                    """
+                    UPDATE order_channels
+                    SET target_chat_id = ?
+                    WHERE id = ?
+                      AND target_chat_id = ?
+                      AND message_id IS NULL
+                      AND published_at IS NULL
+                    """,
+                    (
+                        str(target_snapshot),
+                        order_channel_id,
+                        str(previous_snapshot)
+                    )
+                )
+                if updated.rowcount != 1:
+                    logger.error(
+                        "Could not refresh unused counting destination | record=%s",
+                        order_channel_id
+                    )
+                    return None
 
     if not channel_id or not target_snapshot:
         logger.error(
