@@ -2191,7 +2191,9 @@ def publish_republication(bot, chat_id, record):
     from database.database import (
         create_channel_publication,
         add_channel_publication_message,
-        update_channel_publication
+        update_channel_publication,
+        get_channel_publication_messages,
+        update_channel_publication_message
     )
 
     order = get_order(record["order_id"])
@@ -2248,21 +2250,43 @@ def publish_republication(bot, chat_id, record):
         )
     except Exception as error:
         logger.exception("Republication failed | publication=%s", publication_id)
+        rollback_ok = True
         for message_id in (banner_message_id, point_id):
             if message_id:
                 try:
-                    bot.delete_message(target, message_id)
+                    deleted = bot.delete_message(target, message_id)
+                    if deleted is not True:
+                        rollback_ok = False
                 except Exception:
-                    pass
-        update_channel_publication(
-            publication_id,
-            status="failed",
-            error_message=str(error)[:500]
-        )
+                    rollback_ok = False
+
+        if rollback_ok:
+            for item in get_channel_publication_messages(publication_id):
+                update_channel_publication_message(
+                    item["id"],
+                    status="deleted",
+                    deleted_at=datetime.now().isoformat(),
+                    error_message="انتشار ناقص بود و پیام پاک‌سازی شد."
+                )
+            update_channel_publication(
+                publication_id,
+                status="deleted",
+                deleted_at=datetime.now().isoformat(),
+                point_deleted_at=datetime.now().isoformat(),
+                banner_deleted_at=datetime.now().isoformat(),
+                error_message=str(error)[:500]
+            )
+        else:
+            update_channel_publication(
+                publication_id,
+                status="failed",
+                error_message=str(error)[:500]
+            )
+
         send_text(
             bot,
             chat_id,
-            "❌ انتشار مجدد کامل نشد؛ پیام‌های ارسال‌شده تا حد امکان پاک شدند."
+            "❌ انتشار مجدد کامل نشد؛ وضعیت پیام‌های ارسال‌شده ثبت شد."
         )
 
 
