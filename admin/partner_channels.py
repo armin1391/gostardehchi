@@ -4,8 +4,6 @@
 # ==========================================
 
 import logging
-from datetime import datetime
-
 from database.database import connect, permanently_delete_channel
 from advertising import panel as advertising_panel
 from channels import owner_panel
@@ -551,7 +549,7 @@ def handle_callback(bot, callback, set_state):
         show_channels(bot, chat_id, message_id, page)
         return
 
-    if len(parts) == 5 and parts[:3] == ["admin", "partner_channels", "detail"]:
+    if len(parts) == 4 and parts[:3] == ["admin", "partner_channels", "detail"]:
         try:
             channel_id = int(parts[3])
         except ValueError:
@@ -567,7 +565,7 @@ def handle_callback(bot, callback, set_state):
         show_delete_confirmation(bot, chat_id, message_id, channel_id)
         return
 
-    if len(parts) == 5 and parts[:3] == ["admin", "partner_channels", "delete_confirm"]:
+    if len(parts) == 4 and parts[:3] == ["admin", "partner_channels", "delete_confirm"]:
         try:
             channel_id = int(parts[3])
         except ValueError:
