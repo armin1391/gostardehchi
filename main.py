@@ -348,6 +348,15 @@ def start_view_registration(callback):
 
         return
 
+    # یک مدیر نباید هم‌زمان دو نوع درخواست ثبت سین باز داشته باشد.
+    if get_publication_view_registration_state(admin_id):
+        bot.answer_callback_query(
+            callback_id,
+            "ابتدا ثبت سین انتشار مجدد قبلی را تمام کنید.",
+            True
+        )
+        return
+
     # =================================
     # ذخیره وضعیت ثبت سین مدیر
     # =================================
@@ -633,6 +642,15 @@ def start_publication_view_registration(callback):
         bot.answer_callback_query(
             callback_id,
             "این نوبت واقعاً منتشر نشده و امکان ثبت سین ندارد.",
+            True
+        )
+        return
+
+    # جلوگیری از هم‌زمانی دو وضعیت ثبت سین برای یک مدیر.
+    if get_view_registration_state(admin_id):
+        bot.answer_callback_query(
+            callback_id,
+            "ابتدا ثبت سین انتشار اصلی قبلی را تمام کنید.",
             True
         )
         return
