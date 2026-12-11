@@ -954,10 +954,10 @@ def forward_banner(
     target_channel = target_identity["send_target"]
     target_snapshot = target_identity["chat_id"]
 
-    if previous and previous["point_message_id"]:
-        if previous["message_id"]:
-            return False, "برای این مقصد پیام بنر قبلی ثبت شده؛ برای جلوگیری از انتشار تکراری، عملیات متوقف شد."
+    if previous and previous["message_id"]:
+        return False, "برای این مقصد پیام بنر قبلی ثبت شده؛ برای جلوگیری از انتشار تکراری، عملیات متوقف شد."
 
+    if previous and previous["point_message_id"]:
         previous_target = previous["target_chat_id"]
         if not previous_target:
             return False, "مقصد پیام نقطه قبلی مشخص نیست؛ برای جلوگیری از حذف یا انتشار در کانال اشتباه، عملیات متوقف شد."
@@ -1006,6 +1006,46 @@ def forward_banner(
                     channel_id
                 )
                 return False, "به‌روزرسانی مقصد انتشار قبلی ناموفق بود."
+            finally:
+                reset_db.close()
+
+            previous = None
+
+    elif previous and previous["target_chat_id"]:
+        previous_target_id = (
+            get_verified_chat_id(bot, previous["target_chat_id"])
+            or str(previous["target_chat_id"])
+        )
+
+        if str(previous_target_id) != str(target_snapshot):
+            reset_db = get_connection()
+            try:
+                reset = reset_db.execute(
+                    """
+                    UPDATE order_channels
+                    SET
+                        target_chat_id = NULL,
+                        status = 'failed',
+                        error_message = NULL
+                    WHERE order_id = ?
+                      AND channel_id = ?
+                      AND point_message_id IS NULL
+                      AND message_id IS NULL
+                      AND published_at IS NULL
+                    """,
+                    (order_id, channel_id)
+                )
+                reset_db.commit()
+                if reset.rowcount != 1:
+                    return False, "مقصد انتشار قبلی در دیتابیس قابل بروزرسانی نیست."
+            except Exception:
+                reset_db.rollback()
+                logger.exception(
+                    "Could not refresh empty publication destination | order=%s channel=%s",
+                    order_id,
+                    channel_id
+                )
+                return False, "بروزرسانی مقصد انتشار قبلی ناموفق بود."
             finally:
                 reset_db.close()
 
