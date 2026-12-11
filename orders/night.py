@@ -680,6 +680,32 @@ def publish_to_channel(bot, order_id, channel):
 
             existing = None
 
+        elif (
+            existing.get("target_chat_id")
+            and not existing.get("message_id")
+            and not existing.get("published_at")
+        ):
+            previous_target_id = (
+                get_verified_chat_id(bot, existing["target_chat_id"])
+                or str(existing["target_chat_id"])
+            )
+            if str(previous_target_id) != str(target_snapshot):
+                with connect() as conn:
+                    conn.execute(
+                        """
+                        UPDATE order_channels
+                        SET
+                            target_chat_id = NULL,
+                            status = 'failed',
+                            error_message = NULL
+                        WHERE order_id = ?
+                          AND channel_id = ?
+                          AND message_id IS NULL
+                          AND published_at IS NULL
+                        """,
+                        (order_id, channel_id)
+                    )
+
     # شناسه بنر موجود در کانال اصلی
     banner_message_id = order.get(
         "main_channel_banner_message_id"
