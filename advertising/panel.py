@@ -881,7 +881,8 @@ def forward_banner(
                 id,
                 status,
                 published_at,
-                point_message_id
+                point_message_id,
+                target_chat_id
 
             FROM order_channels
 
@@ -945,6 +946,11 @@ def forward_banner(
         )
 
         return False, "شناسه کانال ثبت نشده است."
+
+    if previous and previous["point_message_id"]:
+        if not previous["target_chat_id"]:
+            return False, "مقصد پیام نقطه قبلی مشخص نیست؛ برای جلوگیری از حذف یا انتشار در کانال اشتباه، عملیات متوقف شد."
+        target_channel = previous["target_chat_id"]
 
     point_message_id = None
 
@@ -1046,7 +1052,8 @@ def forward_banner(
                 point_message_id=(
                     None if deleted else point_message_id
                 ),
-                error_message="شناسه پیام بنر دریافت نشد."
+                error_message="شناسه پیام بنر دریافت نشد.",
+                target_chat_id=str(target_channel)
             )
 
             return False, "شناسه پیام بنر دریافت نشد."
@@ -2156,7 +2163,10 @@ def delete_latest_republication(bot, record):
 
     publication = active[-1]
     publication_id = publication["id"]
-    target = record["telegram_channel_id"]
+    target = (
+        publication.get("target_chat_id")
+        or record["telegram_channel_id"]
+    )
     point_id = publication["point_message_id"]
     admin_id = next((x for x in ADMIN_IDS if x), None)
 
