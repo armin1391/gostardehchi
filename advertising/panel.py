@@ -1433,7 +1433,7 @@ def get_delete_error_report(order_id, ad_type=None):
                 oc.error_message,
                 c.title AS channel_title,
                 c.username AS channel_username,
-                c.channel_id AS telegram_channel_id
+                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
 
             FROM order_channels oc
 
@@ -1460,7 +1460,7 @@ def get_delete_error_report(order_id, ad_type=None):
                     oc.id AS order_channel_id,
                     c.title AS channel_title,
                     c.username AS channel_username,
-                    c.channel_id AS telegram_channel_id
+                    COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
 
                 FROM order_channel_messages ocm
 
