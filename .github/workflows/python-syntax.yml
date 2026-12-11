@@ -44,7 +44,6 @@ jobs:
           database/database.py
           main.py
           channels/identity.py
-          channels/register.py
           channels/owner_panel.py
           admin/partner_channels.py
           orders/counting.py
