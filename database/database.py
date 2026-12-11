@@ -552,6 +552,119 @@ def init_db():
             )
         """)
 
+        # =====================================
+        # انتشارهای مجدد تبلیغات
+        #
+        # هر انتشار مجدد یک رکورد مستقل دارد.
+        # اطلاعات انتشار اصلی در order_channels
+        # باقی می‌ماند و تغییر نمی‌کند.
+        # =====================================
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS order_channel_publications (
+
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                order_channel_id INTEGER NOT NULL,
+
+                status TEXT DEFAULT 'pending',
+
+                point_message_id TEXT,
+
+                admin_point_message_id TEXT,
+
+                admin_chat_id INTEGER,
+
+                point_forwarded_at TEXT,
+
+                point_deleted_at TEXT,
+
+                banner_deleted_at TEXT,
+
+                published_at TEXT,
+
+                deleted_at TEXT,
+
+                views_count INTEGER,
+
+                views_incremental INTEGER DEFAULT 0,
+
+                views_recorded_at TEXT,
+
+                views_recorded_by INTEGER,
+
+                view_request_sent_at TEXT,
+
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                error_message TEXT,
+
+                FOREIGN KEY (order_channel_id)
+                    REFERENCES order_channels(id)
+                    ON DELETE CASCADE
+
+            )
+        """)
+
+        # =====================================
+        # پیام‌های هر نوبت انتشار مجدد
+        #
+        # برای پشتیبانی از بنرهای چندپیامی
+        # =====================================
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS order_channel_publication_messages (
+
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                publication_id INTEGER NOT NULL,
+
+                message_type TEXT NOT NULL,
+
+                message_id TEXT NOT NULL,
+
+                sort_order INTEGER DEFAULT 0,
+
+                status TEXT DEFAULT 'published',
+
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                deleted_at TEXT,
+
+                error_message TEXT,
+
+                FOREIGN KEY (publication_id)
+                    REFERENCES order_channel_publications(id)
+                    ON DELETE CASCADE,
+
+                UNIQUE(publication_id, sort_order)
+
+            )
+        """)
+
+        # =====================================
+        # وضعیت مستقل ثبت سین انتشارهای مجدد
+        #
+        # از view_registration_states اصلی
+        # کاملاً جدا نگهداری می‌شود.
+        # =====================================
+
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS publication_view_registration_states (
+
+                admin_id INTEGER PRIMARY KEY,
+
+                publication_id INTEGER NOT NULL,
+
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (publication_id)
+                    REFERENCES order_channel_publications(id)
+                    ON DELETE CASCADE
+
+            )
+        """)
+
         # =================================
         # جدول کدهای تخفیف
         # =================================
@@ -869,6 +982,52 @@ def init_db():
             CREATE INDEX IF NOT EXISTS
             idx_order_channel_messages_status
             ON order_channel_messages(status)
+        """)
+
+        # =================================
+        # ایندکس‌های انتشارهای مجدد
+        # =================================
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publications_order_channel
+            ON order_channel_publications(order_channel_id)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publications_status
+            ON order_channel_publications(status)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publications_published
+            ON order_channel_publications(published_at)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publications_deleted
+            ON order_channel_publications(deleted_at)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publications_views
+            ON order_channel_publications(views_count)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publication_messages_publication
+            ON order_channel_publication_messages(publication_id)
+        """)
+
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS
+            idx_publication_messages_status
+            ON order_channel_publication_messages(status)
         """)
 
         # =================================
@@ -1217,6 +1376,9 @@ def calculate_channel_payment(views_count):
 
 # =====================================
 # ثبت تعداد سین و مبلغ پرداختی
+# انتشار اصلی
+#
+# این تابع عمداً بدون تغییر حفظ شده است.
 # =====================================
 
 def register_channel_views(
@@ -1285,6 +1447,7 @@ def register_channel_views(
 
 # =====================================
 # دریافت اطلاعات ثبت سین
+# انتشار اصلی
 # =====================================
 
 def get_channel_view_record(order_channel_id):
@@ -1329,6 +1492,982 @@ def get_channel_view_record(order_channel_id):
             """,
             (order_channel_id,)
         ).fetchone()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# ایجاد یک نوبت انتشار مجدد
+# =====================================
+
+def create_channel_publication(
+    order_channel_id,
+    status="pending"
+):
+
+    db = connect()
+
+    try:
+
+        db.execute("BEGIN IMMEDIATE")
+
+        parent = db.execute(
+            """
+            SELECT id
+            FROM order_channels
+            WHERE id = ?
+            """,
+            (order_channel_id,)
+        ).fetchone()
+
+        if not parent:
+
+            db.rollback()
+            return None
+
+        cursor = db.execute(
+            """
+            INSERT INTO order_channel_publications (
+                order_channel_id,
+                status
+            )
+            VALUES (?, ?)
+            """,
+            (
+                order_channel_id,
+                status
+            )
+        )
+
+        publication_id = cursor.lastrowid
+
+        db.commit()
+
+        return publication_id
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت اطلاعات یک انتشار مجدد
+# =====================================
+
+def get_channel_publication(publication_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT
+
+                p.*,
+
+                oc.order_id,
+
+                oc.channel_id,
+
+                oc.status AS parent_status,
+
+                oc.published_at AS original_published_at,
+
+                oc.deleted_at AS original_deleted_at,
+
+                c.title AS channel_title,
+
+                c.username AS channel_username,
+
+                c.owner_id
+
+            FROM order_channel_publications p
+
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            JOIN channels c
+                ON c.id = oc.channel_id
+
+            WHERE p.id = ?
+
+            """,
+            (publication_id,)
+        ).fetchone()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت تمام انتشارهای یک تبلیغ
+# در یک کانال
+# =====================================
+
+def get_channel_publications(order_channel_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT *
+
+            FROM order_channel_publications
+
+            WHERE order_channel_id = ?
+
+            ORDER BY id ASC
+
+            """,
+            (order_channel_id,)
+        ).fetchall()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# تعداد دفعات انتشار مجدد
+# =====================================
+
+def get_channel_publication_count(order_channel_id):
+
+    db = connect()
+
+    try:
+
+        row = db.execute(
+            """
+            SELECT COUNT(*) AS total
+
+            FROM order_channel_publications
+
+            WHERE order_channel_id = ?
+
+            """,
+            (order_channel_id,)
+        ).fetchone()
+
+        return row["total"] if row else 0
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت انتشارهای فعال یک تبلیغ
+# =====================================
+
+def get_active_channel_publications(order_channel_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT *
+
+            FROM order_channel_publications
+
+            WHERE order_channel_id = ?
+
+              AND deleted_at IS NULL
+
+              AND status NOT IN (
+                  'deleted',
+                  'cancelled'
+              )
+
+            ORDER BY id ASC
+
+            """,
+            (order_channel_id,)
+        ).fetchall()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# بروزرسانی اطلاعات یک انتشار مجدد
+# =====================================
+
+def update_channel_publication(
+    publication_id,
+    **fields
+):
+
+    allowed_fields = {
+
+        "status",
+
+        "point_message_id",
+
+        "admin_point_message_id",
+
+        "admin_chat_id",
+
+        "point_forwarded_at",
+
+        "point_deleted_at",
+
+        "banner_deleted_at",
+
+        "published_at",
+
+        "deleted_at",
+
+        "view_request_sent_at",
+
+        "error_message"
+
+    }
+
+    updates = {
+        key: value
+        for key, value in fields.items()
+        if key in allowed_fields
+    }
+
+    if not updates:
+        return False
+
+    db = connect()
+
+    try:
+
+        columns = ", ".join(
+            f"{column} = ?"
+            for column in updates
+        )
+
+        values = list(
+            updates.values()
+        )
+
+        values.append(publication_id)
+
+        cursor = db.execute(
+            f"""
+            UPDATE order_channel_publications
+
+            SET {columns}
+
+            WHERE id = ?
+
+            """,
+            values
+        )
+
+        db.commit()
+
+        return cursor.rowcount == 1
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# ثبت پیام‌های یک انتشار مجدد
+# =====================================
+
+def add_channel_publication_message(
+    publication_id,
+    message_type,
+    message_id,
+    sort_order=0,
+    status="published"
+):
+
+    db = connect()
+
+    try:
+
+        cursor = db.execute(
+            """
+            INSERT INTO order_channel_publication_messages (
+
+                publication_id,
+
+                message_type,
+
+                message_id,
+
+                sort_order,
+
+                status
+
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                publication_id,
+                message_type,
+                str(message_id),
+                sort_order,
+                status
+            )
+        )
+
+        db.commit()
+
+        return cursor.lastrowid
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت پیام‌های یک انتشار مجدد
+# =====================================
+
+def get_channel_publication_messages(publication_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT *
+
+            FROM order_channel_publication_messages
+
+            WHERE publication_id = ?
+
+            ORDER BY sort_order ASC, id ASC
+
+            """,
+            (publication_id,)
+        ).fetchall()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# بروزرسانی وضعیت پیام انتشار مجدد
+# =====================================
+
+def update_channel_publication_message(
+    message_record_id,
+    status=None,
+    deleted_at=None,
+    error_message=None
+):
+
+    updates = {}
+
+    if status is not None:
+        updates["status"] = status
+
+    if deleted_at is not None:
+        updates["deleted_at"] = deleted_at
+
+    if error_message is not None:
+        updates["error_message"] = error_message
+
+    if not updates:
+        return False
+
+    db = connect()
+
+    try:
+
+        columns = ", ".join(
+            f"{column} = ?"
+            for column in updates
+        )
+
+        values = list(
+            updates.values()
+        )
+
+        values.append(message_record_id)
+
+        cursor = db.execute(
+            f"""
+            UPDATE order_channel_publication_messages
+
+            SET {columns}
+
+            WHERE id = ?
+
+            """,
+            values
+        )
+
+        db.commit()
+
+        return cursor.rowcount == 1
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# ذخیره وضعیت درخواست ثبت سین انتشار مجدد
+# =====================================
+
+def save_publication_view_registration_state(
+    admin_id,
+    publication_id
+):
+
+    db = connect()
+
+    try:
+
+        db.execute("BEGIN IMMEDIATE")
+
+        publication = db.execute(
+            """
+            SELECT id
+            FROM order_channel_publications
+            WHERE id = ?
+            """,
+            (publication_id,)
+        ).fetchone()
+
+        if not publication:
+
+            db.rollback()
+            return False
+
+        db.execute(
+            """
+            INSERT INTO publication_view_registration_states (
+
+                admin_id,
+
+                publication_id,
+
+                created_at
+
+            )
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+
+            ON CONFLICT(admin_id)
+            DO UPDATE SET
+
+                publication_id = excluded.publication_id,
+
+                created_at = CURRENT_TIMESTAMP
+
+            """,
+            (
+                admin_id,
+                publication_id
+            )
+        )
+
+        db.commit()
+
+        return True
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت وضعیت درخواست ثبت سین انتشار مجدد
+# =====================================
+
+def get_publication_view_registration_state(admin_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT
+
+                s.admin_id,
+
+                s.publication_id,
+
+                s.created_at,
+
+                p.order_channel_id,
+
+                p.status,
+
+                p.views_count
+
+            FROM publication_view_registration_states s
+
+            JOIN order_channel_publications p
+                ON p.id = s.publication_id
+
+            WHERE s.admin_id = ?
+
+            """,
+            (admin_id,)
+        ).fetchone()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# حذف وضعیت درخواست ثبت سین انتشار مجدد
+# =====================================
+
+def remove_publication_view_registration_state(admin_id):
+
+    db = connect()
+
+    try:
+
+        cursor = db.execute(
+            """
+            DELETE FROM publication_view_registration_states
+
+            WHERE admin_id = ?
+
+            """,
+            (admin_id,)
+        )
+
+        db.commit()
+
+        return cursor.rowcount > 0
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# ثبت سین انتشار مجدد
+#
+# views_count:
+# تعداد سین تجمعی اعلام‌شده توسط مدیر
+#
+# views_incremental:
+# سین خالص همین نوبت
+#
+# مبنای محاسبه:
+# بیشترین سین تجمعی ثبت‌شده قبلی
+# برای انتشار اصلی و انتشارهای مجدد
+# همین تبلیغ در همین کانال
+#
+# برای انتشار مجدد هیچ پرداختی ساخته نمی‌شود.
+# =====================================
+
+def register_publication_views(
+    publication_id,
+    views_count,
+    admin_id
+):
+
+    try:
+
+        views_count = int(views_count)
+
+    except (ValueError, TypeError):
+
+        return False
+
+    if views_count < 0:
+        return False
+
+    db = connect()
+
+    try:
+
+        db.execute("BEGIN IMMEDIATE")
+
+        publication = db.execute(
+            """
+            SELECT
+
+                p.id,
+
+                p.order_channel_id,
+
+                p.views_count,
+
+                oc.views_count AS original_views_count
+
+            FROM order_channel_publications p
+
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            WHERE p.id = ?
+
+            """,
+            (publication_id,)
+        ).fetchone()
+
+        if not publication:
+
+            db.rollback()
+            return False
+
+        # هر نوبت انتشار فقط یک بار ثبت سین می‌شود.
+        if publication["views_count"] is not None:
+
+            db.rollback()
+            return False
+
+        order_channel_id = publication["order_channel_id"]
+
+        # =================================
+        # بیشترین سین تجمعی انتشارهای مجدد قبلی
+        # =================================
+
+        previous = db.execute(
+            """
+            SELECT MAX(views_count) AS max_views
+
+            FROM order_channel_publications
+
+            WHERE order_channel_id = ?
+
+              AND id != ?
+
+              AND views_count IS NOT NULL
+
+            """,
+            (
+                order_channel_id,
+                publication_id
+            )
+        ).fetchone()
+
+        previous_max = previous["max_views"] or 0
+
+        # =================================
+        # مقایسه با انتشار اصلی
+        # =================================
+
+        original_views = (
+            publication["original_views_count"]
+            or 0
+        )
+
+        previous_max = max(
+            previous_max,
+            original_views
+        )
+
+        # =================================
+        # محاسبه سین خالص این نوبت
+        # =================================
+
+        incremental_views = max(
+            0,
+            views_count - previous_max
+        )
+
+        # =================================
+        # ذخیره مستقل نوبت انتشار
+        # =================================
+
+        cursor = db.execute(
+            """
+            UPDATE order_channel_publications
+
+            SET
+
+                views_count = ?,
+
+                views_incremental = ?,
+
+                views_recorded_at = CURRENT_TIMESTAMP,
+
+                views_recorded_by = ?
+
+            WHERE
+
+                id = ?
+
+                AND views_count IS NULL
+
+            """,
+            (
+                views_count,
+                incremental_views,
+                admin_id,
+                publication_id
+            )
+        )
+
+        if cursor.rowcount != 1:
+
+            db.rollback()
+            return False
+
+        db.commit()
+
+        return {
+            "success": True,
+            "views_count": views_count,
+            "views_incremental": incremental_views,
+            "previous_max": previous_max
+        }
+
+    except Exception:
+
+        db.rollback()
+        raise
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت اطلاعات ثبت سین انتشار مجدد
+# =====================================
+
+def get_publication_view_record(publication_id):
+
+    db = connect()
+
+    try:
+
+        return db.execute(
+            """
+            SELECT
+
+                p.id AS publication_id,
+
+                p.order_channel_id,
+
+                p.views_count,
+
+                p.views_incremental,
+
+                p.views_recorded_at,
+
+                p.views_recorded_by,
+
+                oc.order_id,
+
+                oc.channel_id,
+
+                c.title,
+
+                c.username,
+
+                c.owner_id
+
+            FROM order_channel_publications p
+
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            JOIN channels c
+                ON c.id = oc.channel_id
+
+            WHERE p.id = ?
+
+            """,
+            (publication_id,)
+        ).fetchone()
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# مجموع سین خالص انتشارهای مجدد
+# یک تبلیغ در یک کانال
+# =====================================
+
+def get_channel_publication_views_total(order_channel_id):
+
+    db = connect()
+
+    try:
+
+        row = db.execute(
+            """
+            SELECT
+
+                COALESCE(
+                    SUM(views_incremental),
+                    0
+                ) AS total_views
+
+            FROM order_channel_publications
+
+            WHERE order_channel_id = ?
+
+            """,
+            (order_channel_id,)
+        ).fetchone()
+
+        return row["total_views"] if row else 0
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# مجموع سین خالص انتشارهای مجدد یک کانال
+# برای گزارش صاحب کانال
+# =====================================
+
+def get_channel_republication_views_total(channel_id):
+
+    db = connect()
+
+    try:
+
+        row = db.execute(
+            """
+            SELECT
+
+                COALESCE(
+                    SUM(p.views_incremental),
+                    0
+                ) AS total_views
+
+            FROM order_channel_publications p
+
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            WHERE oc.channel_id = ?
+
+            """,
+            (channel_id,)
+        ).fetchone()
+
+        return row["total_views"] if row else 0
+
+    finally:
+
+        db.close()
+
+
+# =====================================
+# دریافت نوبت‌های انتشار مجدد ثبت‌شده
+# برای گزارش‌های صاحب کانال
+#
+# فقط سین خالص برگردانده می‌شود.
+# درآمد انتشار مجدد همیشه صفر است.
+# =====================================
+
+def get_channel_republication_view_records(
+    channel_id,
+    start_date=None,
+    end_date=None
+):
+
+    db = connect()
+
+    try:
+
+        query = """
+            SELECT
+
+                p.id AS publication_id,
+
+                p.order_channel_id,
+
+                p.views_incremental AS views_count,
+
+                0 AS payment_amount,
+
+                p.views_recorded_at,
+
+                p.views_recorded_by,
+
+                oc.order_id,
+
+                oc.channel_id
+
+            FROM order_channel_publications p
+
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            WHERE oc.channel_id = ?
+
+              AND p.views_recorded_at IS NOT NULL
+
+        """
+
+        params = [channel_id]
+
+        if start_date is not None:
+
+            query += """
+                AND p.views_recorded_at >= ?
+            """
+
+            params.append(start_date)
+
+        if end_date is not None:
+
+            query += """
+                AND p.views_recorded_at <= ?
+            """
+
+            params.append(end_date)
+
+        query += """
+            ORDER BY p.views_recorded_at ASC, p.id ASC
+        """
+
+        return db.execute(
+            query,
+            params
+        ).fetchall()
 
     finally:
 
@@ -1380,17 +2519,54 @@ def permanently_delete_channel(channel_id, owner_id):
 
         # =================================
         # بررسی تبلیغات فعال کانال
+        #
+        # انتشارهای مجدد نیز بررسی می‌شوند.
         # =================================
 
         active_ad = db.execute(
             """
-            SELECT id
-            FROM order_channels
-            WHERE channel_id = ?
-              AND published_at IS NOT NULL
-              AND deleted_at IS NULL
-              AND status NOT IN ('deleted', 'cancelled')
+            SELECT oc.id
+
+            FROM order_channels oc
+
+            WHERE oc.channel_id = ?
+
+              AND (
+
+                    (
+                        oc.published_at IS NOT NULL
+
+                        AND oc.deleted_at IS NULL
+
+                        AND oc.status NOT IN (
+                            'deleted',
+                            'cancelled'
+                        )
+                    )
+
+                    OR EXISTS (
+
+                        SELECT 1
+
+                        FROM order_channel_publications p
+
+                        WHERE p.order_channel_id = oc.id
+
+                          AND p.published_at IS NOT NULL
+
+                          AND p.deleted_at IS NULL
+
+                          AND p.status NOT IN (
+                              'deleted',
+                              'cancelled'
+                          )
+
+                    )
+
+              )
+
             LIMIT 1
+
             """,
             (channel_id,)
         ).fetchone()
@@ -1512,8 +2688,9 @@ def permanently_delete_channel(channel_id, owner_id):
         # =================================
         # حذف انتشارهای تبلیغاتی کانال
         #
-        # پیام‌ها و وضعیت‌های ثبت سین وابسته
-        # با ON DELETE CASCADE حذف می‌شوند.
+        # انتشارهای مجدد، پیام‌ها و وضعیت‌های
+        # ثبت سین وابسته با ON DELETE CASCADE
+        # حذف می‌شوند.
         #
         # سفارش اصلی مشتری حذف نمی‌شود.
         # =================================
