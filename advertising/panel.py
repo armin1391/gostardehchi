@@ -2190,7 +2190,7 @@ def delete_latest_republication(bot, record):
         and publication["views_count"] is None
         and not publication["view_request_sent_at"]
     ):
-        bot.send_message(
+        prompt_result = bot.send_message(
             admin_id,
             "📊 ثبت تعداد سین انتشار مجدد\n\n"
             f"🆔 سفارش: #{record['order_id']}\n"
@@ -2200,10 +2200,13 @@ def delete_latest_republication(bot, record):
                 "callback_data": f"views:publication:{publication_id}"
             }]]}
         )
-        update_channel_publication(
+        if not prompt_result:
+            return False
+        if not update_channel_publication(
             publication_id,
             view_request_sent_at=datetime.now().isoformat()
-        )
+        ):
+            return False
 
     return True
 
