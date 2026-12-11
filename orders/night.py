@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_target, resolve_channel_identity
+from channels.identity import resolve_channel_target, resolve_channel_identity, get_verified_chat_id
 from config import MAIN_CHANNEL_ID
 
 
@@ -622,11 +622,63 @@ def publish_to_channel(bot, order_id, channel):
             return False, "این سفارش قبلاً در این کانال منتشر شده است."
 
         if existing.get("point_message_id"):
-            return (
-                False,
-                "برای این کانال قبلاً نقطه ثبت شده؛ "
-                "برای جلوگیری از ارسال تکراری، انتشار متوقف شد."
+            previous_target = existing.get("target_chat_id")
+            if not previous_target:
+                return (
+                    False,
+                    "مقصد نقطه قبلی مشخص نیست؛ برای جلوگیری از انتشار اشتباه، عملیات متوقف شد."
+                )
+
+            previous_target_id = (
+                get_verified_chat_id(bot, previous_target)
+                or str(previous_target)
             )
+
+            if str(previous_target_id) == str(target_snapshot):
+                return (
+                    False,
+                    "برای این کانال قبلاً نقطه ثبت شده؛ "
+                    "برای جلوگیری از ارسال تکراری، انتشار متوقف شد."
+                )
+
+            try:
+                deleted = bot.delete_message(
+                    previous_target,
+                    existing["point_message_id"]
+                )
+            except Exception:
+                deleted = False
+
+            if deleted is not True:
+                return (
+                    False,
+                    "شناسه کانال تغییر کرده، اما پاک‌سازی نقطه قبلی در مقصد قدیمی "
+                    "تأیید نشد؛ انتشار متوقف شد."
+                )
+
+            with connect() as conn:
+                reset = conn.execute(
+                    """
+                    UPDATE order_channels
+                    SET
+                        point_message_id = NULL,
+                        target_chat_id = NULL,
+                        status = 'failed',
+                        error_message = NULL
+                    WHERE order_id = ?
+                      AND channel_id = ?
+                      AND message_id IS NULL
+                      AND published_at IS NULL
+                    """,
+                    (order_id, channel_id)
+                )
+                if reset.rowcount != 1:
+                    return (
+                        False,
+                        "به‌روزرسانی مقصد انتشار شبانه در دیتابیس ناموفق بود."
+                    )
+
+            existing = None
 
     # شناسه بنر موجود در کانال اصلی
     banner_message_id = order.get(
