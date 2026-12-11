@@ -266,7 +266,7 @@ def get_verified_chat_id(bot, target):
     return str(result["id"])
 
 
-def sync_channel_metadata(chat):
+def sync_channel_metadata(bot, chat):
     """
     به‌روزرسانی خودکار هویت کانال از channel_post بله.
 
@@ -282,6 +282,9 @@ def sync_channel_metadata(chat):
     chat_id = str(chat["id"])
     username = str(chat.get("username") or "").lstrip("@") or None
     title = chat.get("title")
+
+    if not _bot_is_channel_admin(bot, chat_id):
+        return False
 
     db = connect()
     try:
