@@ -3690,9 +3690,10 @@ def handle_callback(bot, callback):
             if not record:
                 send_text(bot, chat_id, "❌ اطلاعات کانال پیدا نشد.")
                 return
-            # جلوگیری از انتشار مجدد تا وقتی نوبت قبلی هنوز فعال است.
+            # تأیید صریح مدیر یعنی انتشار اصلی از کانال حذف شده است؛
+            # فقط وجود نوبت انتشار مجدد فعال باید مانع انتشار جدید شود.
             from database.database import get_active_channel_publications
-            if record["status"] != "deleted" or get_active_channel_publications(record["id"]):
+            if get_active_channel_publications(record["id"]):
                 send_text(
                     bot, chat_id,
                     "⚠️ ابتدا تبلیغ را از این کانال حذف کنید."
