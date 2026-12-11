@@ -2134,7 +2134,7 @@ def delete_channel_publications(
                     publication_details["order_id"]
                     if publication_details else "نامشخص"
                 )
-                bot.send_message(
+                prompt_result = bot.send_message(
                     admin_id,
                     "📊 ثبت تعداد سین انتشار مجدد\n\n"
                     f"🆔 سفارش: #{order_id}\n"
@@ -2146,10 +2146,13 @@ def delete_channel_publications(
                         }]]
                     }
                 )
-                update_channel_publication(
+                if not prompt_result:
+                    return False
+                if not update_channel_publication(
                     publication_id,
                     view_request_sent_at=now_text()
-                )
+                ):
+                    return False
             except Exception:
                 logger.exception(
                     "Republication views prompt failed | publication=%s",
