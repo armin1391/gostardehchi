@@ -2153,6 +2153,13 @@ def register_publication_views(
             db.rollback()
             return False
 
+        # انتشار اصلی باید ابتدا ثبت سین شده باشد تا
+        # مبنای محاسبه افزایشی انتشارهای مجدد مشخص باشد.
+        if publication["original_views_count"] is None:
+
+            db.rollback()
+            return False
+
         # هر نوبت انتشار فقط یک بار ثبت سین می‌شود.
         if publication["views_count"] is not None:
 
