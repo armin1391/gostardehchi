@@ -93,6 +93,37 @@ def is_admin(user_id):
         return False
 
 
+PURCHASE_ENABLED_KEY = "purchase_enabled"
+
+PURCHASE_CLOSED_MESSAGE = (
+    "⏳ فعلاً امکان ثبت سفارش تبلیغات وجود نداره!\n\n"
+    "ظرفیت‌های فعلی تکمیل شدن و باید کمی صبر کنی.\n\n"
+    "چند دقیقه دیگه دوباره سر بزن، \n"
+    "و تبلیغتو رزرو کن! ❤️"
+)
+
+
+def is_purchase_enabled():
+    value = get_setting(
+        PURCHASE_ENABLED_KEY,
+        "1"
+    )
+
+    return str(value).strip().lower() not in (
+        "0",
+        "false",
+        "off",
+        "no"
+    )
+
+
+def send_purchase_closed_message(bot, chat_id):
+    bot.send_message(
+        chat_id,
+        PURCHASE_CLOSED_MESSAGE
+    )
+
+
 def keyboard(rows):
 
     return {
@@ -876,6 +907,13 @@ def calculate_price(data):
 
 def start_purchase(bot, user_id, chat_id):
 
+    if not is_purchase_enabled():
+        send_purchase_closed_message(
+            bot,
+            chat_id
+        )
+        return
+
     ensure_user_id(user_id)
 
     set_state(
@@ -1150,6 +1188,16 @@ def save_order(user_id, data, price):
 # ==========================================
 
 def finish_purchase(bot, user_id, chat_id, data):
+
+    # اگر مدیریت هنگام تکمیل فرم، خرید را خاموش کرده باشد،
+    # سفارش جدید ساخته نمی‌شود؛ سفارش‌های قبلی دست‌نخورده می‌مانند.
+    if not is_purchase_enabled():
+        clear_state(user_id)
+        send_purchase_closed_message(
+            bot,
+            chat_id
+        )
+        return
 
     price = calculate_price(data)
 
@@ -2731,9 +2779,15 @@ def show_withdrawal_requests(bot, chat_id, status):
 
 def show_admin_panel(bot, chat_id):
 
+    purchase_status = (
+        "🟢 وضعیت خرید تبلیغات: روشن"
+        if is_purchase_enabled()
+        else "🔴 وضعیت خرید تبلیغات: خاموش"
+    )
+
     bot.send_message(
         chat_id,
-        "⚙️ پنل مدیریت گسترده‌چی",
+        f"⚙️ پنل مدیریت گسترده‌چی\n\n{purchase_status}",
         reply_markup=keyboard([
 
             [
@@ -2784,6 +2838,15 @@ def show_admin_panel(bot, chat_id):
                 button(
                     "➕ افزودن جوین اجباری",
                     "force_join:open"
+                )
+            ],
+
+            [
+                button(
+                    "🔴 خاموش کردن خرید تبلیغات"
+                    if is_purchase_enabled()
+                    else "🟢 روشن کردن خرید تبلیغات",
+                    "admin:purchase:toggle"
                 )
             ],
 
@@ -3090,6 +3153,35 @@ def handle_admin_callback(bot, callback):
     # پنل مدیریت
 
     if callback_data == "admin:panel":
+
+        show_admin_panel(
+            bot,
+            chat_id
+        )
+
+        return
+
+    # روشن و خاموش کردن پذیرش سفارش‌های تبلیغات
+
+    if callback_data == "admin:purchase:toggle":
+
+        purchase_enabled = is_purchase_enabled()
+
+        set_setting(
+            PURCHASE_ENABLED_KEY,
+            "0" if purchase_enabled else "1"
+        )
+
+        if purchase_enabled:
+            bot.send_message(
+                chat_id,
+                "🔴 ثبت سفارش تبلیغات خاموش شد."
+            )
+        else:
+            bot.send_message(
+                chat_id,
+                "🟢 ثبت سفارش تبلیغات دوباره فعال شد."
+            )
 
         show_admin_panel(
             bot,
