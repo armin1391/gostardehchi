@@ -2173,7 +2173,7 @@ def register_publication_views(
 
             WHERE order_channel_id = ?
 
-              AND id != ?
+              AND id < ?
 
               AND views_count IS NOT NULL
 
