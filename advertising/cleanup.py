@@ -2230,13 +2230,14 @@ def delete_channel_publications(
         )
 
         if messages_done:
-            update_channel_publication(
+            if not update_channel_publication(
                 publication_id,
                 status="deleted",
                 deleted_at=now_text(),
                 point_deleted_at=now_text(),
                 banner_deleted_at=now_text()
-            )
+            ):
+                success = False
         else:
             success = False
 
