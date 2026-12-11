@@ -1222,12 +1222,7 @@ def forward_to_all(bot, order_id):
 
     for channel in channels:
 
-        title = (
-            channel["title"]
-            or channel["channel_link"]
-            or channel["channel_id"]
-            or "کانال"
-        )
+        title = channel_display_name(channel)
 
         success, message = forward_banner(
             bot,
@@ -1546,8 +1541,7 @@ def get_delete_error_report(order_id, ad_type=None):
                     grouped[channel_key] = {
                         "title": (
                             item["channel_title"]
-                            or item["telegram_channel_id"]
-                            or "کانال نامشخص"
+                            or "کانال خصوصی"
                         ),
                         "username": item["channel_username"],
                         "telegram_channel_id": item["telegram_channel_id"],
@@ -1577,8 +1571,7 @@ def get_delete_error_report(order_id, ad_type=None):
                     grouped[channel_key] = {
                         "title": (
                             channel["channel_title"]
-                            or channel["telegram_channel_id"]
-                            or "کانال نامشخص"
+                            or "کانال خصوصی"
                         ),
                         "username": channel["channel_username"],
                         "telegram_channel_id": channel["telegram_channel_id"],
@@ -1594,8 +1587,7 @@ def get_delete_error_report(order_id, ad_type=None):
                 else:
                     channel_name = (
                         item["title"]
-                        or item["telegram_channel_id"]
-                        or "کانال نامشخص"
+                        or "کانال خصوصی"
                     )
 
                 report.append(
@@ -1622,8 +1614,7 @@ def get_delete_error_report(order_id, ad_type=None):
                 else:
                     channel_name = (
                         channel["channel_title"]
-                        or channel["telegram_channel_id"]
-                        or "کانال نامشخص"
+                        or "کانال خصوصی"
                     )
 
                 error_text = (
@@ -1949,9 +1940,8 @@ def show_completed_order(
 
             title = (
                 channel["channel_title"]
-                or channel["channel_link"]
-                or channel["telegram_channel_id"]
-                or "کانال"
+                or channel["channel_username"]
+                or "کانال خصوصی"
             )
 
             status = channel["status"]
@@ -2777,16 +2767,8 @@ def send_to_channel(
 
         return
 
-    title = (
-        channel["title"]
-        or channel["channel_link"]
-        or channel["channel_id"]
-    )
-
-    target = (
-        channel["channel_id"]
-        or channel["channel_link"]
-    )
+    title = channel_display_name(channel)
+    target = channel_display_name(channel)
 
     # ==========================================
     # انتشار اختصاصی تبلیغ شبانه
@@ -2951,12 +2933,7 @@ def send_to_all_channels(
 
         for channel in channels:
 
-            title = (
-                channel["title"]
-                or channel["channel_link"]
-                or channel["channel_id"]
-                or "کانال"
-            )
+            title = channel_display_name(channel)
 
             # بررسی ظرفیت کانال
 
@@ -3463,15 +3440,11 @@ def show_channels(bot, chat_id, back_callback="adpanel:home"):
 
     for channel in channels:
 
-        title = (
-            channel["title"]
-            or channel["channel_link"]
-            or channel["channel_id"]
-        )
+        title = channel_display_name(channel)
 
         text += (
             f"\n📢 {title}\n"
-            f"🔗 {display(channel['channel_id'])}\n"
+            f"🔗 شناسه کانال: {channel_display_name(channel)}\n"
             f"👥 اعضا: {display(channel['members'])}\n"
             f"👁 بازدید: {display(channel['average_views'])}\n"
             "━━━━━━━━━━━━━━━━━━\n"
