@@ -1786,7 +1786,11 @@ def show_counting_status(
             SELECT
                 order_channels.*,
                 channels.title AS channel_title,
-                channels.channel_id AS target_channel
+                COALESCE(
+                    order_channels.target_chat_id,
+                    channels.telegram_chat_id,
+                    channels.channel_id
+                ) AS target_channel
 
             FROM order_channels
 
