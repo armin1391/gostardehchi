@@ -3212,13 +3212,6 @@ def show_panel(bot, chat_id):
 
         [
             button(
-                "📡 کانال‌های همکار",
-                "adpanel:channels"
-            )
-        ],
-
-        [
-            button(
                 "🔙 بازگشت به پنل مدیریت",
                 "admin:panel"
             )
@@ -3366,7 +3359,7 @@ def show_running_orders(
 # نمایش کانال‌های همکار
 # ==========================================
 
-def show_channels(bot, chat_id):
+def show_channels(bot, chat_id, back_callback="adpanel:home"):
 
     channels = get_active_channels()
 
@@ -3401,7 +3394,7 @@ def show_channels(bot, chat_id):
             [
                 button(
                     "🔙 بازگشت",
-                    "adpanel:home"
+                    back_callback
                 )
             ]
         ]
