@@ -2290,38 +2290,23 @@ def delete_order_ads(
 
     for channel in channels:
 
-        # انتشارهای مجدد هر کانال نیز باید همراه انتشار اصلی حذف شوند.
-        publications_deleted = delete_channel_publications(
-            bot,
-            channel["id"]
-        )
+        was_deleted = channel["status"] == "deleted"
 
-        if not publications_deleted:
-            failed += 1
-
-        if channel["status"] == "deleted":
-
-            already_deleted += 1
-
-            # حتی اگر بنر قبلاً حذف شده باشد،
-            # ریپلای باقی‌مانده دوباره بررسی می‌شود.
-            delete_channel_reply(
-                bot,
-                channel
-            )
-
-            continue
-
+        # همین تابع هم انتشار اصلی و هم نوبت‌های انتشار مجدد
+        # را مدیریت می‌کند؛ از اجرای دوباره پاک‌سازی جلوگیری می‌شود.
         success = delete_channel_message(
             bot,
             channel,
             force=force
         )
 
-        if success:
+        if was_deleted:
+            already_deleted += 1
+
+        elif success:
             deleted += 1
 
-        else:
+        if not success:
             failed += 1
 
     completed = False
