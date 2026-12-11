@@ -3168,16 +3168,18 @@ def handle_admin_callback(bot, callback):
 
         return
 
-    # نمایش کانال‌های همکار در پنل اصلی مدیریت
+    # مدیریت کانال‌های همکار
 
-    if callback_data == "admin:partner_channels":
+    if callback_data == "admin:partner_channels" or callback_data.startswith(
+        "admin:partner_channels:"
+    ):
 
-        from advertising import panel as advertising_panel
+        from admin import partner_channels
 
-        advertising_panel.show_channels(
+        partner_channels.handle_callback(
             bot,
-            chat_id,
-            back_callback="admin:panel"
+            callback,
+            set_state
         )
 
         return
@@ -3729,6 +3731,23 @@ def handle_admin_message(bot, message):
     text = (
         message.get("text") or ""
     ).strip()
+
+    # ----------------------------------
+    # دریافت پیام مستقیم برای صاحب کانال
+    # ----------------------------------
+
+    if step == "admin_partner_message":
+
+        from admin import partner_channels
+
+        return partner_channels.handle_owner_message(
+            bot,
+            message,
+            user_id,
+            chat_id,
+            data,
+            clear_state
+        )
 
     # ----------------------------------
     # دریافت قیمت
