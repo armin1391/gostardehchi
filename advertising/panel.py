@@ -2112,7 +2112,11 @@ def delete_latest_republication(bot, record):
         return False
 
     # نقطه قبل از حذف، با همان سازوکار فوروارد فعلی برای مدیر ارسال می‌شود.
-    if point_id and not publication["admin_point_message_id"]:
+    if (
+        point_id
+        and publication["published_at"] is not None
+        and not publication["admin_point_message_id"]
+    ):
         if not admin_id:
             return False
         try:
@@ -2181,6 +2185,7 @@ def delete_latest_republication(bot, record):
 
     if (
         point_id
+        and publication["published_at"] is not None
         and admin_id
         and publication["views_count"] is None
         and not publication["view_request_sent_at"]
