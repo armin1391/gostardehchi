@@ -66,7 +66,18 @@ def resolve_channel_target(bot, channel):
     )
 
     candidates = []
-    for key in ("channel_link", "legacy_channel_id", "channel_id", "username"):
+    candidate_keys = [
+        "channel_link",
+        "legacy_channel_id",
+        "username"
+    ]
+
+    # در رکوردهای انتشار، channel_id شناسه داخلی دیتابیس است؛
+    # هرگز آن را به‌عنوان مقصد API امتحان نمی‌کنیم.
+    if not get_value(channel, "partner_channel_id"):
+        candidate_keys.append("channel_id")
+
+    for key in candidate_keys:
         candidate = get_value(channel, key)
         if candidate and str(candidate) not in candidates:
             candidates.append(str(candidate))
