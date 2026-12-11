@@ -651,6 +651,7 @@ def start_publication_view_registration(callback):
 
     earlier_pending = any(
         item["id"] < publication_id
+        and item["published_at"] is not None
         and item["views_count"] is None
         for item in get_channel_publications(
             publication["order_channel_id"]
