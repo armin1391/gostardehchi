@@ -1509,17 +1509,11 @@ def send_step_to_channel(
 
     order_channel_id = order_channel["id"]
 
-    channel_id = resolve_channel_target(
-        bot,
-        order_channel
+    # تا پیش از اطمینان از نقطه قبلی، مقصد تاریخی را تغییر نمی‌دهیم.
+    channel_id = (
+        order_channel["target_chat_id"]
+        or order_channel["legacy_channel_id"]
     )
-
-    if not channel_id:
-        logger.error(
-            "Counting destination could not be resolved | order_channel=%s",
-            order_channel_id
-        )
-        return False
 
     order_id = order["id"]
 
@@ -1566,6 +1560,20 @@ def send_step_to_channel(
             step
         )
 
+        return False
+
+    # مقصد قطعی نوبت انتشار از دیتابیس خوانده می‌شود؛
+    # این کار ادامه مراحل را به همان کانال نقطه متصل می‌کند.
+    with connect() as conn:
+        target_row = conn.execute(
+            "SELECT target_chat_id FROM order_channels WHERE id = ?",
+            (order_channel_id,)
+        ).fetchone()
+
+    if target_row and target_row["target_chat_id"]:
+        channel_id = target_row["target_chat_id"]
+
+    if not channel_id:
         return False
 
     # ----------------------------------
