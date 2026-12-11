@@ -130,7 +130,9 @@ def resolve_channel_target(bot, channel):
                     return saved["telegram_chat_id"]
             except Exception:
                 db.rollback()
-                raise
+                # شناسه از API تأیید شده؛ خطای ذخیره‌سازی نباید
+                # جلوی انتشار در مقصد صحیح را بگیرد.
+                return str(real_chat_id)
             finally:
                 db.close()
 
