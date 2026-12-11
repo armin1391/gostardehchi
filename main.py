@@ -629,6 +629,14 @@ def start_publication_view_registration(callback):
         )
         return
 
+    if publication["published_at"] is None:
+        bot.answer_callback_query(
+            callback_id,
+            "این نوبت واقعاً منتشر نشده و امکان ثبت سین ندارد.",
+            True
+        )
+        return
+
     original_record = get_channel_view_record(
         publication["order_channel_id"]
     )
