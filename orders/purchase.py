@@ -2814,6 +2814,13 @@ def show_admin_panel(bot, chat_id):
 
             [
                 button(
+                    "📡 کانال‌های همکار",
+                    "admin:partner_channels"
+                )
+            ],
+
+            [
+                button(
                     "💰 تعیین قیمت تبلیغات",
                     "admin:prices"
                 ),
@@ -3157,6 +3164,20 @@ def handle_admin_callback(bot, callback):
         show_admin_panel(
             bot,
             chat_id
+        )
+
+        return
+
+    # نمایش کانال‌های همکار در پنل اصلی مدیریت
+
+    if callback_data == "admin:partner_channels":
+
+        from advertising import panel as advertising_panel
+
+        advertising_panel.show_channels(
+            bot,
+            chat_id,
+            back_callback="admin:panel"
         )
 
         return
