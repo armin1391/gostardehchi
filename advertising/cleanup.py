@@ -1915,6 +1915,30 @@ def complete_order(bot, order_id):
         if channel["status"] != "deleted":
             return False
 
+    # سفارش تا زمانی که حتی یک نوبت انتشار مجدد فعال باشد
+    # نباید تکمیل شود.
+    db = connect()
+
+    try:
+        active_publications = db.execute(
+            """
+            SELECT COUNT(*)
+            FROM order_channel_publications p
+            JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+            WHERE oc.order_id = ?
+              AND p.deleted_at IS NULL
+              AND p.status NOT IN ('deleted', 'cancelled')
+            """,
+            (order_id,)
+        ).fetchone()[0]
+
+        if active_publications:
+            return False
+
+    finally:
+        db.close()
+
     db = connect()
 
     try:
@@ -2002,6 +2026,134 @@ def complete_order(bot, order_id):
 
 
 # ==========================================
+# حذف تمام نوبت‌های انتشار مجدد یک انتشار اصلی
+# ==========================================
+
+def delete_channel_publications(
+    bot,
+    order_channel_id
+):
+
+    from database.database import (
+        get_channel_publications,
+        get_channel_publication_messages,
+        update_channel_publication,
+        update_channel_publication_message
+    )
+
+    db = connect()
+
+    try:
+        channel = db.execute(
+            """
+            SELECT c.channel_id
+            FROM order_channels oc
+            JOIN channels c ON c.id = oc.channel_id
+            WHERE oc.id = ?
+            """,
+            (order_channel_id,)
+        ).fetchone()
+    finally:
+        db.close()
+
+    if not channel or not channel["channel_id"]:
+        return False
+
+    target_channel = channel["channel_id"]
+    success = True
+
+    for publication in get_channel_publications(order_channel_id):
+
+        publication_id = publication["id"]
+        messages = get_channel_publication_messages(
+            publication_id
+        )
+
+        # همه پیام‌های ثبت‌شده این نوبت حذف می‌شوند.
+        for message in messages:
+
+            if message["status"] == "deleted":
+                continue
+
+            try:
+                result = bot.delete_message(
+                    chat_id=target_channel,
+                    message_id=message["message_id"]
+                )
+
+                if not delete_success(result):
+                    success = False
+                    update_channel_publication_message(
+                        message["id"],
+                        status="delete_failed",
+                        error_message="API حذف پیام را تأیید نکرد."
+                    )
+                    continue
+
+                update_channel_publication_message(
+                    message["id"],
+                    status="deleted",
+                    deleted_at=now_text()
+                )
+
+            except Exception as error:
+                success = False
+                logger.exception(
+                    "Republication message deletion failed | publication=%s",
+                    publication_id
+                )
+                update_channel_publication_message(
+                    message["id"],
+                    status="delete_failed",
+                    error_message=str(error)[:500]
+                )
+
+        # نقطه نیز ممکن است در ستون اصلی نوبت ذخیره شده باشد.
+        point_id = publication["point_message_id"]
+        point_is_listed = any(
+            str(item["message_id"]) == str(point_id)
+            for item in messages
+        ) if point_id else True
+
+        if point_id and not point_is_listed:
+            try:
+                result = bot.delete_message(
+                    chat_id=target_channel,
+                    message_id=point_id
+                )
+                if not delete_success(result):
+                    success = False
+            except Exception:
+                success = False
+                logger.exception(
+                    "Republication point deletion failed | publication=%s",
+                    publication_id
+                )
+
+        remaining = get_channel_publication_messages(
+            publication_id
+        )
+
+        messages_done = all(
+            item["status"] == "deleted"
+            for item in remaining
+        )
+
+        if messages_done:
+            update_channel_publication(
+                publication_id,
+                status="deleted",
+                deleted_at=now_text(),
+                point_deleted_at=now_text(),
+                banner_deleted_at=now_text()
+            )
+        else:
+            success = False
+
+    return success
+
+
+# ==========================================
 # حذف تمام پیام‌های منتشرشده سفارش
 # ==========================================
 
@@ -2046,6 +2198,15 @@ def delete_order_ads(
     already_deleted = 0
 
     for channel in channels:
+
+        # انتشارهای مجدد هر کانال نیز باید همراه انتشار اصلی حذف شوند.
+        publications_deleted = delete_channel_publications(
+            bot,
+            channel["id"]
+        )
+
+        if not publications_deleted:
+            failed += 1
 
         if channel["status"] == "deleted":
 
@@ -2227,12 +2388,8 @@ def check_expired_counting_ads(bot):
     # بررسی تکمیل سفارش‌های شمارشی
     # =================================
 
-    for order_id in checked_orders:
-
-        complete_order(
-            bot,
-            order_id
-        )
+    # حذف خودکار نباید سفارش را تکمیل کند؛
+    # تکمیل فقط با اقدام دستی مدیر یا حذف همه کانال‌ها انجام می‌شود.
 
 
 # ==========================================
@@ -2307,10 +2464,8 @@ def check_expired_hourly_ads(bot):
                 force=False
             )
 
-        complete_order(
-            bot,
-            order_id
-        )
+        # تکمیل خودکار سفارش پس از پایان زمان حذف شد؛
+        # سفارش با اقدام دستی یا حذف همه کانال‌ها تکمیل می‌شود.
 
 
 # ==========================================
@@ -2408,21 +2563,7 @@ def check_expired_night_ads(bot):
     # بررسی تکمیل سفارش‌های شبانه
     # =================================
 
-    for order_id in checked_orders:
-
-        try:
-
-            complete_order(
-                bot,
-                order_id
-            )
-
-        except Exception:
-
-            logger.exception(
-                "Night order completion failed: %s",
-                order_id
-            )
+    # حذف خودکار تبلیغات شبانه نباید سفارش را تکمیل کند.
 
 
 # ==========================================
