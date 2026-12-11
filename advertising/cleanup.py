@@ -2160,7 +2160,7 @@ def delete_channel_publications(
             try:
                 result = bot.delete_message(
                     chat_id=target_channel,
-                    message_id=message["message_id"]
+                    message_id=int(message["message_id"])
                 )
 
                 if not delete_success(result):
