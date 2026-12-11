@@ -2082,6 +2082,67 @@ def delete_channel_publications(
             publication_id
         )
 
+        # نقطه هر نوبت پیش از حذف، با همان روند فوروارد فعلی
+        # برای مدیر ارسال و مسیر ثبت سین انتشار مجدد فعال می‌شود.
+        point_id = publication["point_message_id"]
+        admin_id = get_admin_id()
+
+        if point_id and not publication["admin_point_message_id"]:
+            if not admin_id:
+                return False
+            try:
+                forwarded = bot.forward_message(
+                    chat_id=admin_id,
+                    from_chat_id=target_channel,
+                    message_id=point_id
+                )
+                forwarded_id = get_message_id(forwarded)
+                if not forwarded_id:
+                    return False
+                saved = update_channel_publication(
+                    publication_id,
+                    admin_point_message_id=forwarded_id,
+                    admin_chat_id=admin_id,
+                    point_forwarded_at=now_text()
+                )
+                if not saved:
+                    return False
+            except Exception:
+                logger.exception(
+                    "Forward republication point failed | publication=%s",
+                    publication_id
+                )
+                return False
+
+        if (
+            point_id
+            and admin_id
+            and not publication["view_request_sent_at"]
+        ):
+            try:
+                bot.send_message(
+                    admin_id,
+                    "📊 ثبت تعداد سین انتشار مجدد\n\n"
+                    f"🆔 سفارش: #{publication['order_channel_id']}\n"
+                    f"🔁 نوبت انتشار: #{publication_id}",
+                    reply_markup={
+                        "inline_keyboard": [[{
+                            "text": "📊 ثبت سین",
+                            "callback_data": f"views:publication:{publication_id}"
+                        }]]
+                    }
+                )
+                update_channel_publication(
+                    publication_id,
+                    view_request_sent_at=now_text()
+                )
+            except Exception:
+                logger.exception(
+                    "Republication views prompt failed | publication=%s",
+                    publication_id
+                )
+                return False
+
         # همه پیام‌های ثبت‌شده این نوبت حذف می‌شوند.
         for message in messages:
 
@@ -2121,8 +2182,7 @@ def delete_channel_publications(
                     error_message=str(error)[:500]
                 )
 
-        # نقطه نیز ممکن است در ستون اصلی نوبت ذخیره شده باشد.
-        point_id = publication["point_message_id"]
+        # نقطه معمولاً در جدول پیام‌های این نوبت نیز ثبت شده است.
         point_is_listed = any(
             str(item["message_id"]) == str(point_id)
             for item in messages
