@@ -2164,7 +2164,7 @@ def delete_latest_republication(bot, record):
     publication = active[-1]
     publication_id = publication["id"]
     target = (
-        publication.get("target_chat_id")
+        publication["target_chat_id"]
         or record["telegram_channel_id"]
     )
     point_id = publication["point_message_id"]
