@@ -17,7 +17,12 @@ from database.database import (
     init_db,
     connect,
     register_channel_views,
-    get_channel_view_record
+    get_channel_view_record,
+    get_channel_publication,
+    save_publication_view_registration_state,
+    get_publication_view_registration_state,
+    remove_publication_view_registration_state,
+    register_publication_views
 )
 
 from channels import register
@@ -582,6 +587,151 @@ def handle_view_registration_message(
 
 
 # =====================================
+# ثبت سین یک نوبت انتشار مجدد
+# =====================================
+
+def start_publication_view_registration(callback):
+
+    callback_id = callback.get("id")
+    sender = callback.get("from") or {}
+    admin_id = sender.get("id")
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    chat_id = chat.get("id")
+    data = callback.get("data", "")
+
+    if not is_admin(admin_id):
+        bot.answer_callback_query(
+            callback_id,
+            "⛔ فقط مدیران اجازه ثبت سین دارند.",
+            True
+        )
+        return
+
+    try:
+        publication_id = int(data.split(":")[2])
+    except (IndexError, TypeError, ValueError):
+        bot.answer_callback_query(
+            callback_id,
+            "شناسه انتشار نامعتبر است.",
+            True
+        )
+        return
+
+    publication = get_channel_publication(publication_id)
+
+    if not publication or publication["views_count"] is not None:
+        bot.answer_callback_query(
+            callback_id,
+            "این نوبت انتشار پیدا نشد یا سین آن قبلاً ثبت شده است.",
+            True
+        )
+        return
+
+    if chat_id is None or not save_publication_view_registration_state(
+        admin_id,
+        publication_id
+    ):
+        bot.answer_callback_query(
+            callback_id,
+            "شروع ثبت سین ناموفق بود.",
+            True
+        )
+        return
+
+    bot.answer_callback_query(
+        callback_id,
+        "درخواست ثبت سین فعال شد."
+    )
+    bot.send_message(
+        chat_id,
+        "📊 ثبت سین انتشار مجدد\n\n"
+        f"📢 کانال: {publication['channel_title'] or 'بدون نام'}\n"
+        f"🆔 سفارش: #{publication['order_id']}\n"
+        f"🔁 نوبت انتشار: #{publication_id}\n\n"
+        "لطفاً تعداد سین تجمعی این نوبت را ارسال کنید."
+    )
+
+
+def handle_publication_view_registration_message(
+    admin_id,
+    chat_id,
+    text
+):
+
+    if not is_admin(admin_id):
+        return False
+
+    state = get_publication_view_registration_state(admin_id)
+
+    if not state:
+        return False
+
+    normalized = normalize_digits(
+        text.strip()
+        .replace(",", "")
+        .replace("٬", "")
+        .replace("،", "")
+        .replace(" ", "")
+    )
+
+    if not re.fullmatch(r"[0-9]+", normalized):
+        bot.send_message(
+            chat_id,
+            "⚠️ مقدار نامعتبر است. فقط تعداد سین را به‌صورت عدد ارسال کنید."
+        )
+        return True
+
+    views_count = int(normalized)
+
+    try:
+        result = register_publication_views(
+            state["publication_id"],
+            views_count,
+            admin_id
+        )
+
+        if not result:
+            bot.send_message(
+                chat_id,
+                "❌ ثبت سین انجام نشد؛ ممکن است قبلاً ثبت شده باشد."
+            )
+            remove_publication_view_registration_state(admin_id)
+            return True
+
+        publication = get_channel_publication(
+            state["publication_id"]
+        )
+
+        if not publication:
+            bot.send_message(
+                chat_id,
+                "⚠️ سین ثبت شد، اما اطلاعات انتشار برای نمایش پیدا نشد."
+            )
+        else:
+            bot.send_message(
+                chat_id,
+                "✅ سین این نوبت با موفقیت ثبت شد.\n\n"
+                f"📢 کانال: {publication['channel_title'] or 'بدون نام'}\n"
+                f"🆔 سفارش: #{publication['order_id']}\n"
+                f"📊 سین تجمعی اعلام‌شده: {result['views_count']:,}\n"
+                f"➕ سین خالص این نوبت: {result['views_incremental']:,}\n"
+                "💰 درآمد جداگانه‌ای برای انتشار مجدد ثبت نشد."
+            )
+
+        remove_publication_view_registration_state(admin_id)
+        return True
+
+    except Exception:
+        logger.exception("Publication view registration failed.")
+        bot.send_message(
+            chat_id,
+            "❌ هنگام ثبت سین انتشار مجدد خطایی رخ داد."
+        )
+        return True
+
+
+# =====================================
 # مدیریت پیام‌ها
 # =====================================
 
@@ -797,6 +947,21 @@ def handle_message(message):
             return
 
     # =================================
+    # ثبت تعداد سین انتشار مجدد توسط مدیر
+    # =================================
+
+    if is_admin(user_id):
+
+        handled = handle_publication_view_registration_message(
+            user_id,
+            chat_id,
+            text
+        )
+
+        if handled:
+            return
+
+    # =================================
     # ثبت تعداد سین توسط مدیر
     # =================================
 
@@ -936,6 +1101,18 @@ def handle_callback(callback):
 
         my_orders.handle_callback(
             bot,
+            callback
+        )
+
+        return
+
+    # =================================
+    # ثبت سین انتشار مجدد
+    # =================================
+
+    if data.startswith("views:publication:"):
+
+        start_publication_view_registration(
             callback
         )
 
