@@ -41,7 +41,9 @@ def resolve_channel_target(bot, channel):
             return str(checked["id"])
 
         description = str(
-            (check_error or {}).get("description", "")
+            check_error.get("description", "")
+            if isinstance(check_error, dict)
+            else ""
         ).lower()
 
         not_found = any(
