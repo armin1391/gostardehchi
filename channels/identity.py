@@ -22,10 +22,11 @@ def resolve_channel_target(bot, channel):
     if not channel:
         return None
 
-    saved_target = get_value(channel, "target_chat_id") or get_value(
-        channel,
-        "telegram_chat_id"
-    )
+    target_snapshot = get_value(channel, "target_chat_id")
+    if target_snapshot:
+        return target_snapshot
+
+    saved_target = get_value(channel, "telegram_chat_id")
 
     # شناسه ذخیره‌شده را در حالت عادی حفظ می‌کنیم؛ فقط خطای قطعی
     # نبودن چت اجازه می‌دهد لینک فعلی دوباره بررسی شود.
