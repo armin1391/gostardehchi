@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from database.database import connect
+from channels.identity import resolve_channel_target
 from config import MAIN_CHANNEL_ID
 
 
@@ -390,13 +391,17 @@ def get_message_id(result):
 # دریافت شناسه مقصد کانال
 # ==========================================
 
-def get_target_channel_id(channel):
+def get_target_channel_id(channel, bot=None):
     """
     استخراج شناسه واقعی کانال مقصد
     """
 
+    if bot is not None:
+        return resolve_channel_target(bot, channel)
+
     return (
-        channel.get("telegram_channel_id")
+        channel.get("telegram_chat_id")
+        or channel.get("telegram_channel_id")
         or channel.get("chat_id")
         or channel.get("channel_id")
         or channel.get("username")
@@ -432,7 +437,8 @@ def get_existing_order_channel(order_id, channel_id):
 def save_night_point(
     order_id,
     channel_id,
-    point_message_id
+    point_message_id,
+    target_chat_id=None
 ):
 
     with connect() as conn:
@@ -455,11 +461,13 @@ def save_night_point(
                 UPDATE order_channels
                 SET
                     point_message_id = ?,
+                    target_chat_id = COALESCE(?, target_chat_id),
                     status = 'failed'
                 WHERE id = ?
                 """,
                 (
                     point_message_id,
+                    target_chat_id,
                     existing["id"]
                 )
             )
@@ -472,14 +480,16 @@ def save_night_point(
                     order_id,
                     channel_id,
                     point_message_id,
+                    target_chat_id,
                     status
                 )
-                VALUES (?, ?, ?, 'failed')
+                VALUES (?, ?, ?, ?, 'failed')
                 """,
                 (
                     order_id,
                     channel_id,
-                    point_message_id
+                    point_message_id,
+                    target_chat_id
                 )
             )
 
@@ -496,7 +506,8 @@ def save_night_publication(
     banner_message_id,
     point_message_id,
     publish_at,
-    delete_at
+    delete_at,
+    target_chat_id=None
 ):
 
     with connect() as conn:
@@ -511,6 +522,7 @@ def save_night_publication(
                 published_at = ?,
                 night_published_at = ?,
                 night_delete_at = ?,
+                target_chat_id = COALESCE(?, target_chat_id),
                 error_message = NULL
             WHERE order_id = ?
               AND channel_id = ?
@@ -521,6 +533,7 @@ def save_night_publication(
                 datetime_text(now_tehran()),
                 datetime_text(now_tehran()),
                 datetime_text(delete_at),
+                target_chat_id,
                 order_id,
                 channel_id
             )
@@ -579,7 +592,7 @@ def publish_to_channel(bot, order_id, channel):
     # اطلاعات کانال
     channel_id = channel.get("id")
 
-    target_channel = get_target_channel_id(channel)
+    target_channel = get_target_channel_id(channel, bot=bot)
 
     if not channel_id or not target_channel:
         return False, "اطلاعات کانال کامل نیست."
@@ -646,7 +659,8 @@ def publish_to_channel(bot, order_id, channel):
         save_night_point(
             order_id,
             channel_id,
-            point_message_id
+            point_message_id,
+            target_chat_id=str(target_channel)
         )
 
         # ----------------------------------
@@ -678,7 +692,8 @@ def publish_to_channel(bot, order_id, channel):
             banner_message_id=real_banner_message_id,
             point_message_id=point_message_id,
             publish_at=schedule["publish_at"],
-            delete_at=schedule["delete_at"]
+            delete_at=schedule["delete_at"],
+            target_chat_id=str(target_channel)
         )
 
         logger.info(
