@@ -492,7 +492,10 @@ def get_order_channels(order_id):
                 order_channels.night_published_at,
                 order_channels.night_delete_at,
 
-                channels.channel_id AS telegram_channel_id,
+                COALESCE(
+                    order_channels.target_chat_id,
+                    channels.channel_id
+                ) AS telegram_channel_id,
                 channels.title AS channel_title,
                 channels.username AS channel_username
 
@@ -2060,7 +2063,9 @@ def delete_channel_publications(
     try:
         channel = db.execute(
             """
-            SELECT c.channel_id
+            SELECT
+                oc.target_chat_id AS parent_target_chat_id,
+                c.channel_id AS legacy_channel_id
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
             WHERE oc.id = ?
@@ -2070,13 +2075,22 @@ def delete_channel_publications(
     finally:
         db.close()
 
-    if not channel or not channel["channel_id"]:
+    if not channel:
         return False
 
-    target_channel = channel["channel_id"]
     success = True
 
     for publication in get_channel_publications(order_channel_id):
+
+        target_channel = (
+            publication["target_chat_id"]
+            or channel["parent_target_chat_id"]
+            or channel["legacy_channel_id"]
+        )
+
+        if not target_channel:
+            success = False
+            continue
 
         publication_id = publication["id"]
         messages = get_channel_publication_messages(
