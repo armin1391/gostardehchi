@@ -134,6 +134,9 @@ def show_menu(bot, chat_id, admin_id):
                 _button("👤 همگانی در پیوی", "broadcast:type:private")
             ],
             [
+                _button("📨 همگانی به صاحبان کانال", "broadcast:type:owners")
+            ],
+            [
                 _button("📢 همگانی در کانال‌ها", "broadcast:type:channels")
             ],
             [
@@ -211,6 +214,22 @@ def _get_recipients(audience):
             ]
 
             return list(dict.fromkeys(recipients))
+
+        if audience == "owners":
+            rows = db.execute(
+                """
+                SELECT DISTINCT owner_id
+                FROM channels
+                WHERE status = 'active'
+                  AND owner_id IS NOT NULL
+                """
+            ).fetchall()
+
+            return list(dict.fromkeys(
+                str(row["owner_id"])
+                for row in rows
+                if row["owner_id"] is not None
+            ))
 
         return []
 
@@ -582,6 +601,26 @@ def handle_callback(bot, callback):
     if data == "broadcast:open":
         _answer(bot, callback)
         show_menu(bot, chat_id, admin_id)
+        return
+
+    # --------------------------------------
+    # انتخاب همگانی صاحبان کانال‌های فعال
+    # --------------------------------------
+
+    if data == "broadcast:type:owners":
+        _answer(bot, callback)
+
+        _send_message_prompt(
+            bot,
+            chat_id,
+            admin_id,
+            {
+                "step": "awaiting_message",
+                "chat_id": chat_id,
+                "audience": "owners",
+                "audience_title": "صاحبان کانال‌های فعال"
+            }
+        )
         return
 
     # --------------------------------------
