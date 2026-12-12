@@ -386,7 +386,7 @@ def get_published_channels(order_id):
         target_column = None
 
         for column in (
-            "telegram_chat_id",
+            "telegram_channel_id",
             "channel_id",
             "chat_id"
         ):
@@ -420,8 +420,8 @@ def get_published_channels(order_id):
         username_column = None
 
         for column in (
-            "username",
             "channel_link",
+            "username",
             "channel_username"
         ):
 
@@ -436,17 +436,9 @@ def get_published_channels(order_id):
                 "ستون شناسه واقعی کانال در جدول channels پیدا نشد."
             )
 
-        if (
-            "channel_id" in channel_columns
-            and "telegram_chat_id" in channel_columns
-        ):
-            target_expression = (
-                "COALESCE(oc.target_chat_id, c.channel_id, c.telegram_chat_id)"
-            )
-        else:
-            target_expression = (
-                f"COALESCE(oc.target_chat_id, c.{target_column})"
-            )
+        target_expression = (
+            f"c.{target_column}"
+        )
 
         title_expression = (
             f"c.{title_column}"
@@ -454,17 +446,11 @@ def get_published_channels(order_id):
             else "NULL"
         )
 
-        if (
-            "username" in channel_columns
-            and "channel_link" in channel_columns
-        ):
-            username_expression = "COALESCE(c.username, c.channel_link)"
-        else:
-            username_expression = (
-                f"c.{username_column}"
-                if username_column
-                else "NULL"
-            )
+        username_expression = (
+            f"c.{username_column}"
+            if username_column
+            else "NULL"
+        )
 
         query = f"""
             SELECT
@@ -1108,7 +1094,7 @@ def show_reply_channels(
         title = (
             channel["channel_title"]
             or channel["channel_username"]
-            or "کانال بدون نام"
+            or f"کانال {channel['channel_id']}"
         )
 
         if (
@@ -1353,7 +1339,7 @@ def handle_all_channels(
         title = (
             channel["channel_title"]
             or channel["channel_username"]
-            or "کانال بدون نام"
+            or f"کانال {channel['channel_id']}"
         )
 
         if result.get("success"):

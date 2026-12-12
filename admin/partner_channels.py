@@ -7,7 +7,6 @@ import logging
 from database.database import connect, permanently_delete_channel
 from advertising import panel as advertising_panel
 from channels import owner_panel
-from channels.identity import channel_display_name
 
 
 logger = logging.getLogger("GostardeChi.AdminPartnerChannels")
@@ -146,7 +145,12 @@ def show_channels(bot, chat_id, message_id=None, page=0):
     else:
         text += f"  |  صفحه {persian_number(page + 1)} از {persian_number(total_pages)}"
         for channel in selected:
-            channel_name = channel_display_name(channel)
+            channel_name = (
+                channel["username"]
+                or channel["channel_id"]
+                or channel["channel_link"]
+                or f"کانال {channel['id']}"
+            )
             text += (
                 f"\n\n📢 {display(channel['title'], channel_name)}"
                 f"\n👥 {persian_number(channel['members'] or 0)}"
@@ -236,7 +240,12 @@ def show_channel_detail(bot, chat_id, message_id, channel_id):
         else str(channel["owner_id"])
     )
 
-    channel_username = channel_display_name(channel)
+    channel_username = (
+        channel["username"]
+        or channel["channel_id"]
+        or channel["channel_link"]
+        or "ثبت نشده"
+    )
 
     created_at = advertising_panel.format_tehran_datetime(
         channel["created_at"]
@@ -249,9 +258,9 @@ def show_channel_detail(bot, chat_id, message_id, channel_id):
         "📡 جزئیات کانال همکار\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"📢 کانال: {display(channel['title'], channel_username)}\n"
-        f"🔗 شناسه کانال: {display(channel_username)}\n"
+        f"🔗 شناسه: {display(channel_username)}\n"
         f"👤 صاحب کانال: {owner_text}\n"
-        f"🆔 شناسه مالک: {channel['owner_id']}\n"
+        f"🆔 شناسه عددی: {channel['owner_id']}\n"
         f"📅 تاریخ عضویت: {created_at}\n"
         "━━━━━━━━━━━━━━━━━━\n"
         f"👥 اعضا: {persian_number(channel['members'] or 0)}\n"
@@ -317,7 +326,7 @@ def show_delete_confirmation(bot, chat_id, message_id, channel_id):
     text = (
         "⚠️ تأیید حذف کانال\n"
         "━━━━━━━━━━━━━━━━━━\n"
-        f"📢 {channel_display_name(channel)}\n\n"
+        f"📢 {display(channel['channel_link'], channel['channel_id'])}\n\n"
         "با تأیید، کانال به‌طور کامل از گسترده‌چی حذف می‌شود؛ "
         "از فهرست‌ها و آمار فعال خارج خواهد شد و اطلاعات اختصاصی "
         "و ارتباط‌های تبلیغاتی آن طبق روال حذف دائمی صاحب کانال "

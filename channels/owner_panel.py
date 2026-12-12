@@ -16,7 +16,6 @@ from database.database import (
 )
 
 from config import ADMIN_IDS
-from channels.identity import channel_display_name
 
 
 # ==============================================
@@ -892,10 +891,8 @@ def show_channels(
 
             ads = get_channel_ad_count(channel_id)
 
-            channel_name = channel_display_name(channel)
-
             text += (
-                f"📢 {channel_name}\n"
+                f"📢 {channel['channel_link']}\n"
                 f"وضعیت: {status_text}\n"
                 f"👁 میانگین بازدید: {money(channel['average_views'])}\n"
                 f"📦 ظرفیت روزانه: {channel['daily_capacity']}\n"
@@ -906,7 +903,7 @@ def show_channels(
 
             rows.append([
                 button(
-                    f"⚙️ مدیریت {channel_name}",
+                    f"⚙️ مدیریت {channel['channel_link']}",
                     f"ownerpanel:detail:{channel_id}"
                 )
             ])
@@ -1007,7 +1004,7 @@ def show_channel_detail(
         "📢 جزئیات کانال\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
 
-        f"🔗 شناسه کانال: {channel_display_name(channel)}\n"
+        f"🔗 لینک: {channel['channel_link']}\n"
         f"📊 وضعیت: {status}\n"
         f"👥 اعضا: {money(channel['members'])}\n"
         f"👁 میانگین بازدید: {money(channel['average_views'])}\n"
@@ -1029,13 +1026,6 @@ def show_channel_detail(
     )
 
     rows = [
-
-        [
-            button(
-                "🔄 بروزرسانی شناسه و یوزرنیم کانال",
-                f"ownerpanel:refresh_identity:{channel_id}"
-            )
-        ],
 
         [
             button(
@@ -3105,145 +3095,6 @@ def confirm_withdrawal(
     )
 
 
-def handle_channel_identity_message(
-    bot,
-    user_id,
-    chat_id,
-    channel_id,
-    message
-):
-    text = (message.get("text") or "").strip()
-
-    if text == "/cancel":
-        delete_state(user_id)
-        bot.send_message(chat_id, "عملیات بروزرسانی شناسه کانال لغو شد.")
-        return True
-
-    from channels.register import (
-        verify_channel,
-        check_bot_channel_permissions
-    )
-
-    found, info, error_type = verify_channel(bot, text)
-    if not found:
-        bot.send_message(
-            chat_id,
-            "❌ لینک یا یوزرنیم معتبر نیست یا کانال پیدا نشد.\n"
-            "لینک فعلی کانال را بفرست؛ برای لغو /cancel را ارسال کن."
-        )
-        return True
-
-    allowed, permission_status = check_bot_channel_permissions(
-        bot,
-        info["channel_api_id"]
-    )
-    if not allowed:
-        messages = {
-            "not_admin": "❌ ربات در کانال جدید ادمین نیست.",
-            "permissions_missing": "❌ ربات باید اجازه انتشار و حذف پیام‌ها را داشته باشد.",
-            "permissions_unknown": "⚠️ وضعیت دسترسی‌های ربات قابل بررسی نیست.",
-            "channel_error": "❌ دسترسی به کانال جدید ممکن نیست."
-        }
-        bot.send_message(
-            chat_id,
-            messages.get(
-                permission_status,
-                "⚠️ بررسی ادمین بودن ربات ناموفق بود؛ دوباره تلاش کن."
-            )
-        )
-        return True
-
-    username = str(info.get("channel_api_username") or "").lstrip("@")
-    title = info.get("channel_api_title") or None
-    chat_id_value = str(info["channel_api_id"])
-    channel_link = "@" + username if username else text
-
-    db = connect()
-    try:
-        duplicate = db.execute(
-            """
-            SELECT id
-            FROM channels
-            WHERE id != ?
-              AND (
-                    telegram_chat_id = ?
-                    OR (
-                        ? != ''
-                        AND lower(username) = lower(?)
-                    )
-              )
-            LIMIT 1
-            """,
-            (
-                channel_id,
-                chat_id_value,
-                username,
-                username
-            )
-        ).fetchone()
-
-        if duplicate:
-            bot.send_message(
-                chat_id,
-                "❌ این کانال با یک رکورد دیگر در گسترده‌چی ثبت شده است."
-            )
-            return True
-
-        updated = db.execute(
-            """
-            UPDATE channels
-            SET
-                telegram_chat_id = ?,
-                username = ?,
-                title = ?,
-                channel_link = ?
-            WHERE id = ?
-              AND owner_id = ?
-            """,
-            (
-                chat_id_value,
-                username or None,
-                title,
-                channel_link,
-                channel_id,
-                user_id
-            )
-        )
-        db.commit()
-
-        if updated.rowcount != 1:
-            bot.send_message(
-                chat_id,
-                "❌ کانال متعلق به حساب شما نیست یا دیگر وجود ندارد."
-            )
-            return True
-
-    except Exception:
-        db.rollback()
-        logger.exception(
-            "Channel identity update failed | channel=%s owner=%s",
-            channel_id,
-            user_id
-        )
-        bot.send_message(
-            chat_id,
-            "❌ ذخیره شناسه جدید کانال ناموفق بود؛ اطلاعات قبلی حفظ شد."
-        )
-        return True
-    finally:
-        db.close()
-
-    delete_state(user_id)
-    bot.send_message(
-        chat_id,
-        "✅ اطلاعات کانال با موفقیت بروزرسانی شد.\n\n"
-        f"📢 کانال: {channel_link}\n"
-        "انتشارهای جدید از شناسه فعلی استفاده می‌کنند و سوابق انتشارهای قبلی "
-        "برای حذف امن، مقصد قبلی خودشان را حفظ می‌کنند."
-    )
-    return True
-
-
 # ==============================================
 # مدیریت پیام‌های متنی پنل
 # ==============================================
@@ -3258,21 +3109,6 @@ def handle_message(bot, message):
         return False
 
     state = get_state(user_id)
-
-    if isinstance(state, str) and state.startswith("channel_identity:"):
-        try:
-            channel_id = int(state.split(":", 1)[1])
-        except (TypeError, ValueError):
-            delete_state(user_id)
-            return True
-
-        return handle_channel_identity_message(
-            bot,
-            user_id,
-            chat_id,
-            channel_id,
-            message
-        )
 
     if state == "payment_details":
 
@@ -3402,33 +3238,6 @@ def handle_callback(bot, callback):
             channel_id
         )
 
-        return
-
-    # ==================================
-    # بروزرسانی شناسه و یوزرنیم کانال
-    # ==================================
-
-    if action == "refresh_identity" and len(parts) > 2:
-        channel_id = safe_int(parts[2])
-        channel = get_channel(channel_id, user_id) if channel_id > 0 else None
-
-        if not channel:
-            answer(bot, callback, "کانال پیدا نشد یا متعلق به شما نیست.")
-            return
-
-        save_state(user_id, f"channel_identity:{channel_id}")
-        answer(bot, callback)
-        show_screen(
-            bot,
-            callback,
-            "🔄 بروزرسانی اطلاعات کانال\n\n"
-            "لینک یا یوزرنیم فعلی کانال را ارسال کن.\n"
-            "ربات اطلاعات را مستقیماً از بله بررسی می‌کند و ادمین بودنش را هم می‌سنجد.\n\n"
-            "برای لغو، /cancel را بفرست.",
-            keyboard([[
-                button("🔙 بازگشت به جزئیات کانال", f"ownerpanel:detail:{channel_id}")
-            ]])
-        )
         return
 
     # ==================================

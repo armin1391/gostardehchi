@@ -12,11 +12,6 @@ from zoneinfo import ZoneInfo
 import jdatetime
 
 from database.database import connect
-from channels.identity import (
-    resolve_channel_identity,
-    get_verified_chat_id,
-    channel_display_name
-)
 from config import ADMIN_IDS, MAIN_CHANNEL_ID
 
 
@@ -671,8 +666,7 @@ def save_channel_result(
     status,
     message_id=None,
     error_message=None,
-    point_message_id=None,
-    target_chat_id=None
+    point_message_id=None
 ):
 
     db = get_connection()
@@ -722,11 +716,6 @@ def save_channel_result(
                 SET
                     status = ?,
 
-                    target_chat_id = COALESCE(
-                        ?,
-                        target_chat_id
-                    ),
-
                     message_id = COALESCE(
                         ?,
                         message_id
@@ -750,7 +739,6 @@ def save_channel_result(
                 """,
                 (
                     status,
-                    target_chat_id,
                     message_id,
                     point_message_id,
                     status,
@@ -773,12 +761,11 @@ def save_channel_result(
                     message_id,
                     point_message_id,
                     published_at,
-                    error_message,
-                    target_chat_id
+                    error_message
 
                 )
 
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
 
                 """,
                 (
@@ -788,8 +775,7 @@ def save_channel_result(
                     message_id,
                     point_message_id,
                     now if status == "published" else None,
-                    error_message,
-                    target_chat_id
+                    error_message
                 )
             )
 
@@ -885,9 +871,7 @@ def forward_banner(
                 id,
                 status,
                 published_at,
-                point_message_id,
-                message_id,
-                target_chat_id
+                point_message_id
 
             FROM order_channels
 
@@ -936,120 +920,18 @@ def forward_banner(
 
         return False, reason
 
-    target_identity = resolve_channel_identity(
-        bot,
-        channel,
-        use_snapshot=False
-    )
+    target_channel = channel["channel_id"]
 
-    if not target_identity:
+    if not target_channel:
+
         save_channel_result(
             order_id,
             channel_id,
             "failed",
-            error_message="هویت فعلی کانال از API بله قابل تأیید نیست."
-        )
-        return False, "هویت فعلی کانال از بله قابل تأیید نیست؛ لینک کانال و ادمین بودن ربات را بررسی کن."
-
-    target_channel = target_identity["send_target"]
-    target_snapshot = target_identity["chat_id"]
-
-    if previous and previous["message_id"]:
-        return False, "برای این مقصد پیام بنر قبلی ثبت شده؛ برای جلوگیری از انتشار تکراری، عملیات متوقف شد."
-
-    if previous and previous["point_message_id"]:
-        previous_target = previous["target_chat_id"]
-        if not previous_target:
-            return False, "مقصد پیام نقطه قبلی مشخص نیست؛ برای جلوگیری از حذف یا انتشار در کانال اشتباه، عملیات متوقف شد."
-
-        previous_target_id = (
-            get_verified_chat_id(bot, previous_target)
-            or str(previous_target)
+            error_message="شناسه کانال ثبت نشده است."
         )
 
-        if str(previous_target_id) != str(target_snapshot):
-            deleted_old_point = remove_point_message(
-                bot,
-                previous_target,
-                previous["point_message_id"]
-            )
-            if not deleted_old_point:
-                return False, (
-                    "شناسه کانال تغییر کرده، اما پاک‌سازی نقطه قبلی در مقصد قدیمی "
-                    "تأیید نشد؛ برای جلوگیری از پیام تکراری، انتشار متوقف شد."
-                )
-
-            reset_db = get_connection()
-            try:
-                reset = reset_db.execute(
-                    """
-                    UPDATE order_channels
-                    SET
-                        point_message_id = NULL,
-                        target_chat_id = NULL,
-                        status = 'failed',
-                        error_message = NULL
-                    WHERE order_id = ?
-                      AND channel_id = ?
-                      AND published_at IS NULL
-                    """,
-                    (order_id, channel_id)
-                )
-                reset_db.commit()
-                if reset.rowcount != 1:
-                    return False, "به‌روزرسانی مقصد انتشار قبلی در دیتابیس انجام نشد."
-            except Exception:
-                reset_db.rollback()
-                logger.exception(
-                    "Could not reset failed publication destination | order=%s channel=%s",
-                    order_id,
-                    channel_id
-                )
-                return False, "به‌روزرسانی مقصد انتشار قبلی ناموفق بود."
-            finally:
-                reset_db.close()
-
-            previous = None
-
-    elif previous and previous["target_chat_id"]:
-        previous_target_id = (
-            get_verified_chat_id(bot, previous["target_chat_id"])
-            or str(previous["target_chat_id"])
-        )
-
-        if str(previous_target_id) != str(target_snapshot):
-            reset_db = get_connection()
-            try:
-                reset = reset_db.execute(
-                    """
-                    UPDATE order_channels
-                    SET
-                        target_chat_id = NULL,
-                        status = 'failed',
-                        error_message = NULL
-                    WHERE order_id = ?
-                      AND channel_id = ?
-                      AND point_message_id IS NULL
-                      AND message_id IS NULL
-                      AND published_at IS NULL
-                    """,
-                    (order_id, channel_id)
-                )
-                reset_db.commit()
-                if reset.rowcount != 1:
-                    return False, "مقصد انتشار قبلی در دیتابیس قابل بروزرسانی نیست."
-            except Exception:
-                reset_db.rollback()
-                logger.exception(
-                    "Could not refresh empty publication destination | order=%s channel=%s",
-                    order_id,
-                    channel_id
-                )
-                return False, "بروزرسانی مقصد انتشار قبلی ناموفق بود."
-            finally:
-                reset_db.close()
-
-            previous = None
+        return False, "شناسه کانال ثبت نشده است."
 
     point_message_id = None
 
@@ -1095,8 +977,7 @@ def forward_banner(
                 channel_id,
                 "failed",
                 point_message_id=point_message_id,
-                error_message="پیام نقطه ارسال شده؛ انتشار بنر در انتظار انجام است.",
-                target_chat_id=target_snapshot
+                error_message="پیام نقطه ارسال شده؛ انتشار بنر در انتظار انجام است."
             )
 
             if not saved_point:
@@ -1151,8 +1032,7 @@ def forward_banner(
                 point_message_id=(
                     None if deleted else point_message_id
                 ),
-                error_message="شناسه پیام بنر دریافت نشد.",
-                target_chat_id=target_snapshot
+                error_message="شناسه پیام بنر دریافت نشد."
             )
 
             return False, "شناسه پیام بنر دریافت نشد."
@@ -1164,8 +1044,7 @@ def forward_banner(
             channel_id,
             "published",
             message_id=message_id,
-            point_message_id=point_message_id,
-            target_chat_id=target_snapshot
+            point_message_id=point_message_id
         )
 
         if not saved:
@@ -1233,8 +1112,7 @@ def forward_banner(
             point_message_id=(
                 None if deleted else point_message_id
             ),
-            error_message=str(error)[:500],
-            target_chat_id=target_snapshot
+            error_message=str(error)[:500]
         )
 
         return False, str(error)[:200]
@@ -1265,7 +1143,12 @@ def forward_to_all(bot, order_id):
 
     for channel in channels:
 
-        title = channel_display_name(channel)
+        title = (
+            channel["title"]
+            or channel["channel_link"]
+            or channel["channel_id"]
+            or "کانال"
+        )
 
         success, message = forward_banner(
             bot,
@@ -1489,7 +1372,7 @@ def get_order_channel_details(order_id):
             SELECT
                 oc.*,
                 c.title AS channel_title,
-                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
+                c.channel_id AS telegram_channel_id,
                 c.channel_link,
                 c.username AS channel_username
 
@@ -1528,7 +1411,7 @@ def get_delete_error_report(order_id, ad_type=None):
                 oc.error_message,
                 c.title AS channel_title,
                 c.username AS channel_username,
-                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
+                c.channel_id AS telegram_channel_id
 
             FROM order_channels oc
 
@@ -1555,7 +1438,7 @@ def get_delete_error_report(order_id, ad_type=None):
                     oc.id AS order_channel_id,
                     c.title AS channel_title,
                     c.username AS channel_username,
-                    COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
+                    c.channel_id AS telegram_channel_id
 
                 FROM order_channel_messages ocm
 
@@ -1584,7 +1467,8 @@ def get_delete_error_report(order_id, ad_type=None):
                     grouped[channel_key] = {
                         "title": (
                             item["channel_title"]
-                            or "کانال خصوصی"
+                            or item["telegram_channel_id"]
+                            or "کانال نامشخص"
                         ),
                         "username": item["channel_username"],
                         "telegram_channel_id": item["telegram_channel_id"],
@@ -1614,7 +1498,8 @@ def get_delete_error_report(order_id, ad_type=None):
                     grouped[channel_key] = {
                         "title": (
                             channel["channel_title"]
-                            or "کانال خصوصی"
+                            or channel["telegram_channel_id"]
+                            or "کانال نامشخص"
                         ),
                         "username": channel["channel_username"],
                         "telegram_channel_id": channel["telegram_channel_id"],
@@ -1630,7 +1515,8 @@ def get_delete_error_report(order_id, ad_type=None):
                 else:
                     channel_name = (
                         item["title"]
-                        or "کانال خصوصی"
+                        or item["telegram_channel_id"]
+                        or "کانال نامشخص"
                     )
 
                 report.append(
@@ -1657,7 +1543,8 @@ def get_delete_error_report(order_id, ad_type=None):
                 else:
                     channel_name = (
                         channel["channel_title"]
-                        or "کانال خصوصی"
+                        or channel["telegram_channel_id"]
+                        or "کانال نامشخص"
                     )
 
                 error_text = (
@@ -1983,8 +1870,9 @@ def show_completed_order(
 
             title = (
                 channel["channel_title"]
-                or channel["channel_username"]
-                or "کانال خصوصی"
+                or channel["channel_link"]
+                or channel["telegram_channel_id"]
+                or "کانال"
             )
 
             status = channel["status"]
@@ -2161,7 +2049,7 @@ def get_order_channel_by_id(order_channel_id):
     try:
         return db.execute(
             """
-            SELECT oc.*, COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
+            SELECT oc.*, c.channel_id AS telegram_channel_id,
                    c.title AS channel_title, c.username AS channel_username
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
@@ -2178,7 +2066,7 @@ def get_order_channel_for_republication(order_id, channel_id):
     try:
         return db.execute(
             """
-            SELECT oc.*, COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id,
+            SELECT oc.*, c.channel_id AS telegram_channel_id,
                    c.title AS channel_title, c.username AS channel_username
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
@@ -2213,7 +2101,7 @@ def show_republication_options(bot, chat_id, order_id, channel_id):
     ]
 
     text = (
-        f"📢 کانال: {record['channel_title'] or record['channel_username'] or 'کانال خصوصی'}\n"
+        f"📢 کانال: {record['channel_title'] or record['telegram_channel_id']}\n"
         f"🆔 سفارش: #{order_id}\n"
         f"🔁 دفعات انتشار مجدد قبلی: {sum(1 for item in publications if item['published_at'] is not None)}\n"
     )
@@ -2253,10 +2141,7 @@ def delete_latest_republication(bot, record):
 
     publication = active[-1]
     publication_id = publication["id"]
-    target = (
-        publication["target_chat_id"]
-        or record["telegram_channel_id"]
-    )
+    target = record["telegram_channel_id"]
     point_id = publication["point_message_id"]
     admin_id = next((x for x in ADMIN_IDS if x), None)
 
@@ -2410,12 +2295,13 @@ def publish_republication(bot, chat_id, record):
         send_text(bot, chat_id, "❌ این سفارش آماده انتشار نیست.")
         return
 
+    target = record["telegram_channel_id"]
     banner_id = order["main_channel_banner_message_id"]
-    if not banner_id:
-        send_text(bot, chat_id, "❌ بنر سفارش پیدا نشد.")
+    if not target or not banner_id:
+        send_text(bot, chat_id, "❌ اطلاعات کانال یا بنر سفارش کامل نیست.")
         return
 
-    # شناسه مقصد با API بله تأیید و برای کانال‌های قدیمی ذخیره می‌شود.
+    # انتشار مجدد نیز باید ظرفیت روزانه و هفتگی کانال را رعایت کند.
     db = get_connection()
     try:
         channel = db.execute(
@@ -2428,18 +2314,6 @@ def publish_republication(bot, chat_id, record):
     if not channel:
         send_text(bot, chat_id, "❌ کانال فعال پیدا نشد.")
         return
-
-    target_identity = resolve_channel_identity(
-        bot,
-        channel,
-        use_snapshot=False
-    )
-    if not target_identity:
-        send_text(bot, chat_id, "❌ هویت فعلی کانال از API بله قابل تأیید نیست.")
-        return
-
-    target = target_identity["send_target"]
-    target_snapshot = target_identity["chat_id"]
 
     allowed, stats, reason = get_channel_capacity(channel)
     if not allowed:
@@ -2455,13 +2329,6 @@ def publish_republication(bot, chat_id, record):
     publication_id = create_channel_publication(record["id"], status="pending")
     if not publication_id:
         send_text(bot, chat_id, "❌ ایجاد نوبت انتشار ناموفق بود.")
-        return
-
-    if not update_channel_publication(
-        publication_id,
-        target_chat_id=target_snapshot
-    ):
-        send_text(bot, chat_id, "❌ ذخیره شناسه مقصد انتشار ناموفق بود.")
         return
 
     point_id = None
@@ -2648,8 +2515,17 @@ def show_publish_channels(
 
         channel_id = channel["id"]
 
-        title = channel_display_name(channel)
-        username = channel_display_name(channel)
+        title = (
+            channel["title"]
+            or channel["channel_link"]
+            or "کانال بدون نام"
+        )
+
+        username = (
+            channel["username"]
+            or channel["channel_id"]
+            or "ثبت نشده"
+        )
 
         owner = (
             channel["owner_name"]
@@ -2685,7 +2561,7 @@ def show_publish_channels(
 
         text += (
             f"\n📢 کانال: {title}\n"
-            f"🔗 یوزرنیم کانال: {username}\n"
+            f"🔗 آیدی کانال: {username}\n"
             f"👤 مالک: {owner}\n"
             f"👥 اعضا: {display(channel['members'])}\n"
             f"👁 بازدید روزانه: {display(channel['average_views'])}\n"
@@ -2810,8 +2686,16 @@ def send_to_channel(
 
         return
 
-    title = channel_display_name(channel)
-    target = channel_display_name(channel)
+    title = (
+        channel["title"]
+        or channel["channel_link"]
+        or channel["channel_id"]
+    )
+
+    target = (
+        channel["channel_id"]
+        or channel["channel_link"]
+    )
 
     # ==========================================
     # انتشار اختصاصی تبلیغ شبانه
@@ -2859,7 +2743,7 @@ def send_to_channel(
                 chat_id,
                 "✅ تبلیغ شبانه با موفقیت منتشر شد.\n\n"
                 f"📢 کانال: {title}\n"
-                f"🔗 یوزرنیم کانال: {target}\n\n"
+                f"🔗 آیدی کانال: {target}\n\n"
                 "🕘 حذف تبلیغ طبق زمان‌بندی ساعت ۹ صبح انجام می‌شود."
             )
 
@@ -2870,7 +2754,7 @@ def send_to_channel(
                 chat_id,
                 "❌ انتشار تبلیغ شبانه انجام نشد.\n\n"
                 f"📢 کانال: {title}\n"
-                f"🔗 یوزرنیم کانال: {target}\n"
+                f"🔗 آیدی: {target}\n"
                 f"علت: {message}"
             )
 
@@ -2909,7 +2793,7 @@ def send_to_channel(
             chat_id,
             "❌ انتشار انجام نشد.\n\n"
             f"📢 کانال: {title}\n"
-            f"🔗 یوزرنیم کانال: {target}\n"
+            f"🔗 آیدی: {target}\n"
             f"علت: {message}"
         )
 
@@ -2976,7 +2860,12 @@ def send_to_all_channels(
 
         for channel in channels:
 
-            title = channel_display_name(channel)
+            title = (
+                channel["title"]
+                or channel["channel_link"]
+                or channel["channel_id"]
+                or "کانال"
+            )
 
             # بررسی ظرفیت کانال
 
@@ -3483,11 +3372,15 @@ def show_channels(bot, chat_id, back_callback="adpanel:home"):
 
     for channel in channels:
 
-        title = channel_display_name(channel)
+        title = (
+            channel["title"]
+            or channel["channel_link"]
+            or channel["channel_id"]
+        )
 
         text += (
             f"\n📢 {title}\n"
-            f"🔗 شناسه کانال: {channel_display_name(channel)}\n"
+            f"🔗 {display(channel['channel_id'])}\n"
             f"👥 اعضا: {display(channel['members'])}\n"
             f"👁 بازدید: {display(channel['average_views'])}\n"
             "━━━━━━━━━━━━━━━━━━\n"

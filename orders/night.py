@@ -9,7 +9,6 @@ from datetime import datetime, timedelta, time
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_target, resolve_channel_identity, get_verified_chat_id
 from config import MAIN_CHANNEL_ID
 
 
@@ -391,17 +390,13 @@ def get_message_id(result):
 # دریافت شناسه مقصد کانال
 # ==========================================
 
-def get_target_channel_id(channel, bot=None):
+def get_target_channel_id(channel):
     """
     استخراج شناسه واقعی کانال مقصد
     """
 
-    if bot is not None:
-        return resolve_channel_target(bot, channel)
-
     return (
-        channel.get("telegram_chat_id")
-        or channel.get("telegram_channel_id")
+        channel.get("telegram_channel_id")
         or channel.get("chat_id")
         or channel.get("channel_id")
         or channel.get("username")
@@ -437,8 +432,7 @@ def get_existing_order_channel(order_id, channel_id):
 def save_night_point(
     order_id,
     channel_id,
-    point_message_id,
-    target_chat_id=None
+    point_message_id
 ):
 
     with connect() as conn:
@@ -461,13 +455,11 @@ def save_night_point(
                 UPDATE order_channels
                 SET
                     point_message_id = ?,
-                    target_chat_id = COALESCE(?, target_chat_id),
                     status = 'failed'
                 WHERE id = ?
                 """,
                 (
                     point_message_id,
-                    target_chat_id,
                     existing["id"]
                 )
             )
@@ -480,16 +472,14 @@ def save_night_point(
                     order_id,
                     channel_id,
                     point_message_id,
-                    target_chat_id,
                     status
                 )
-                VALUES (?, ?, ?, ?, 'failed')
+                VALUES (?, ?, ?, 'failed')
                 """,
                 (
                     order_id,
                     channel_id,
-                    point_message_id,
-                    target_chat_id
+                    point_message_id
                 )
             )
 
@@ -506,8 +496,7 @@ def save_night_publication(
     banner_message_id,
     point_message_id,
     publish_at,
-    delete_at,
-    target_chat_id=None
+    delete_at
 ):
 
     with connect() as conn:
@@ -522,7 +511,6 @@ def save_night_publication(
                 published_at = ?,
                 night_published_at = ?,
                 night_delete_at = ?,
-                target_chat_id = COALESCE(?, target_chat_id),
                 error_message = NULL
             WHERE order_id = ?
               AND channel_id = ?
@@ -533,7 +521,6 @@ def save_night_publication(
                 datetime_text(now_tehran()),
                 datetime_text(now_tehran()),
                 datetime_text(delete_at),
-                target_chat_id,
                 order_id,
                 channel_id
             )
@@ -592,16 +579,10 @@ def publish_to_channel(bot, order_id, channel):
     # اطلاعات کانال
     channel_id = channel.get("id")
 
-    target_identity = resolve_channel_identity(
-        bot,
-        channel,
-        use_snapshot=False
-    )
-    if not channel_id or not target_identity:
-        return False, "هویت فعلی کانال از API بله قابل تأیید نیست."
+    target_channel = get_target_channel_id(channel)
 
-    target_channel = target_identity["send_target"]
-    target_snapshot = target_identity["chat_id"]
+    if not channel_id or not target_channel:
+        return False, "اطلاعات کانال کامل نیست."
 
     # بررسی انتشار قبلی
     existing = get_existing_order_channel(
@@ -622,89 +603,11 @@ def publish_to_channel(bot, order_id, channel):
             return False, "این سفارش قبلاً در این کانال منتشر شده است."
 
         if existing.get("point_message_id"):
-            previous_target = existing.get("target_chat_id")
-            if not previous_target:
-                return (
-                    False,
-                    "مقصد نقطه قبلی مشخص نیست؛ برای جلوگیری از انتشار اشتباه، عملیات متوقف شد."
-                )
-
-            previous_target_id = (
-                get_verified_chat_id(bot, previous_target)
-                or str(previous_target)
+            return (
+                False,
+                "برای این کانال قبلاً نقطه ثبت شده؛ "
+                "برای جلوگیری از ارسال تکراری، انتشار متوقف شد."
             )
-
-            if str(previous_target_id) == str(target_snapshot):
-                return (
-                    False,
-                    "برای این کانال قبلاً نقطه ثبت شده؛ "
-                    "برای جلوگیری از ارسال تکراری، انتشار متوقف شد."
-                )
-
-            try:
-                deleted = bot.delete_message(
-                    previous_target,
-                    existing["point_message_id"]
-                )
-            except Exception:
-                deleted = False
-
-            if deleted is not True:
-                return (
-                    False,
-                    "شناسه کانال تغییر کرده، اما پاک‌سازی نقطه قبلی در مقصد قدیمی "
-                    "تأیید نشد؛ انتشار متوقف شد."
-                )
-
-            with connect() as conn:
-                reset = conn.execute(
-                    """
-                    UPDATE order_channels
-                    SET
-                        point_message_id = NULL,
-                        target_chat_id = NULL,
-                        status = 'failed',
-                        error_message = NULL
-                    WHERE order_id = ?
-                      AND channel_id = ?
-                      AND message_id IS NULL
-                      AND published_at IS NULL
-                    """,
-                    (order_id, channel_id)
-                )
-                if reset.rowcount != 1:
-                    return (
-                        False,
-                        "به‌روزرسانی مقصد انتشار شبانه در دیتابیس ناموفق بود."
-                    )
-
-            existing = None
-
-        elif (
-            existing.get("target_chat_id")
-            and not existing.get("message_id")
-            and not existing.get("published_at")
-        ):
-            previous_target_id = (
-                get_verified_chat_id(bot, existing["target_chat_id"])
-                or str(existing["target_chat_id"])
-            )
-            if str(previous_target_id) != str(target_snapshot):
-                with connect() as conn:
-                    conn.execute(
-                        """
-                        UPDATE order_channels
-                        SET
-                            target_chat_id = NULL,
-                            status = 'failed',
-                            error_message = NULL
-                        WHERE order_id = ?
-                          AND channel_id = ?
-                          AND message_id IS NULL
-                          AND published_at IS NULL
-                        """,
-                        (order_id, channel_id)
-                    )
 
     # شناسه بنر موجود در کانال اصلی
     banner_message_id = order.get(
@@ -743,8 +646,7 @@ def publish_to_channel(bot, order_id, channel):
         save_night_point(
             order_id,
             channel_id,
-            point_message_id,
-            target_chat_id=target_snapshot
+            point_message_id
         )
 
         # ----------------------------------
@@ -776,8 +678,7 @@ def publish_to_channel(bot, order_id, channel):
             banner_message_id=real_banner_message_id,
             point_message_id=point_message_id,
             publish_at=schedule["publish_at"],
-            delete_at=schedule["delete_at"],
-            target_chat_id=target_snapshot
+            delete_at=schedule["delete_at"]
         )
 
         logger.info(

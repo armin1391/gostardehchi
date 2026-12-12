@@ -9,7 +9,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import resolve_channel_identity, channel_display_name
 
 from config import ADMIN_IDS
 
@@ -733,9 +732,10 @@ def show_counting_channels(
 
         channel_id = channel["id"]
 
-        title = channel_display_name(
-            channel,
-            default="کانال بدون شناسه عمومی"
+        title = (
+            channel["title"]
+            or channel["channel_id"]
+            or f"کانال {channel_id}"
         )
 
         views = (
@@ -958,9 +958,9 @@ def show_counting_steps(
 
             return
 
-        target_text = channel_display_name(
-            channel,
-            default="کانال بدون شناسه عمومی"
+        target_text = (
+            channel["title"]
+            or channel["channel_id"]
         )
 
     buttons = []
@@ -1013,16 +1013,7 @@ def get_counting_channels(
         query = """
             SELECT
                 order_channels.*,
-                COALESCE(
-                    order_channels.target_chat_id,
-                    channels.telegram_chat_id,
-                    channels.channel_id
-                ) AS target_channel,
-                channels.id AS partner_channel_id,
-                channels.channel_link,
-                channels.username,
-                channels.channel_id AS legacy_channel_id,
-                channels.telegram_chat_id,
+                channels.channel_id AS target_channel,
                 channels.title AS channel_title
 
             FROM order_channels
@@ -1258,21 +1249,6 @@ def fail_counting_dot(
         )
 
 
-def has_counting_step_messages(order_channel_id):
-    with connect() as conn:
-        row = conn.execute(
-            """
-            SELECT 1
-            FROM order_channel_messages
-            WHERE order_channel_id = ?
-              AND message_type != 'counting_dot'
-            LIMIT 1
-            """,
-            (order_channel_id,)
-        ).fetchone()
-        return bool(row)
-
-
 # ==========================================
 # اطمینان از وجود نقطه یگانه کانال
 # ==========================================
@@ -1284,116 +1260,13 @@ def ensure_counting_dot(
 
     order_channel_id = order_channel["id"]
 
-    # بررسی نقطه قبلی قبل از انتخاب مقصد؛ برای رکوردهای قدیمی،
-    # مقصد همان لینک قدیمی ثبت‌شده است تا پیام‌های یک تبلیغ جابه‌جا نشوند.
+    channel_id = order_channel["target_channel"]
+
+    # بررسی نقطه قبلی
+
     existing = get_counting_dot(
         order_channel_id
     )
-
-    if existing and not order_channel["target_chat_id"]:
-        legacy_target = order_channel["legacy_channel_id"]
-        if not legacy_target:
-            return None
-
-        try:
-            verified, _ = bot.get_chat_with_error(
-                legacy_target
-            )
-        except Exception:
-            verified = None
-
-        if (
-            not isinstance(verified, dict)
-            or not verified.get("id")
-            or (
-                verified.get("type")
-                and verified.get("type") != "channel"
-            )
-        ):
-            logger.error(
-                "Legacy counting destination could not be verified | record=%s",
-                order_channel_id
-            )
-            return None
-
-        channel_id = str(verified["id"])
-        target_snapshot = channel_id
-
-    elif existing and order_channel["target_chat_id"]:
-        # اگر نقطه قبلی وجود دارد، مقصد تاریخی آن تغییر نمی‌کند.
-        channel_id = str(order_channel["target_chat_id"])
-        target_snapshot = channel_id
-
-    else:
-        target_identity = resolve_channel_identity(
-            bot,
-            order_channel,
-            use_snapshot=False
-        )
-        if not target_identity:
-            logger.error(
-                "Counting destination could not be resolved | record=%s",
-                order_channel_id
-            )
-            return None
-
-        previous_snapshot = order_channel["target_chat_id"]
-        target_snapshot = target_identity["chat_id"]
-        channel_id = target_identity["send_target"]
-
-        if (
-            previous_snapshot
-            and str(previous_snapshot) != str(target_snapshot)
-        ):
-            previous_messages = has_counting_step_messages(
-                order_channel_id
-            )
-            if previous_messages:
-                logger.error(
-                    "Counting destination changed after sequence messages exist | record=%s",
-                    order_channel_id
-                )
-                return None
-
-            with connect() as conn:
-                updated = conn.execute(
-                    """
-                    UPDATE order_channels
-                    SET target_chat_id = ?
-                    WHERE id = ?
-                      AND target_chat_id = ?
-                      AND message_id IS NULL
-                      AND published_at IS NULL
-                    """,
-                    (
-                        str(target_snapshot),
-                        order_channel_id,
-                        str(previous_snapshot)
-                    )
-                )
-                if updated.rowcount != 1:
-                    logger.error(
-                        "Could not refresh unused counting destination | record=%s",
-                        order_channel_id
-                    )
-                    return None
-
-    if not channel_id or not target_snapshot:
-        logger.error(
-            "Counting destination could not be resolved | record=%s",
-            order_channel_id
-        )
-        return None
-
-    with connect() as conn:
-        conn.execute(
-            """
-            UPDATE order_channels
-            SET target_chat_id = COALESCE(target_chat_id, ?)
-            WHERE id = ?
-            """,
-            (str(target_snapshot), order_channel_id)
-        )
 
     if existing:
 
@@ -1578,11 +1451,7 @@ def send_step_to_channel(
 
     order_channel_id = order_channel["id"]
 
-    # تا پیش از اطمینان از نقطه قبلی، مقصد تاریخی را تغییر نمی‌دهیم.
-    channel_id = (
-        order_channel["target_chat_id"]
-        or order_channel["legacy_channel_id"]
-    )
+    channel_id = order_channel["target_channel"]
 
     order_id = order["id"]
 
@@ -1629,45 +1498,6 @@ def send_step_to_channel(
             step
         )
 
-        return False
-
-    # مقصد قطعی نوبت انتشار از دیتابیس خوانده می‌شود؛
-    # این کار ادامه مراحل را به همان کانال نقطه متصل می‌کند.
-    with connect() as conn:
-        target_row = conn.execute(
-            "SELECT target_chat_id FROM order_channels WHERE id = ?",
-            (order_channel_id,)
-        ).fetchone()
-
-    if target_row and target_row["target_chat_id"]:
-        target_snapshot = str(target_row["target_chat_id"])
-
-        live_identity = resolve_channel_identity(
-            bot,
-            order_channel,
-            use_snapshot=False
-        )
-        if not live_identity:
-            logger.error(
-                "Counting channel identity could not be refreshed | order=%s | record=%s",
-                order_id,
-                order_channel_id
-            )
-            return False
-
-        if str(live_identity["chat_id"]) != target_snapshot:
-            logger.error(
-                "Counting channel identity changed during active sequence | order=%s | record=%s | old=%s | new=%s",
-                order_id,
-                order_channel_id,
-                target_snapshot,
-                live_identity["chat_id"]
-            )
-            return False
-
-        channel_id = live_identity["send_target"]
-
-    if not channel_id:
         return False
 
     # ----------------------------------
@@ -1917,11 +1747,7 @@ def show_counting_status(
             SELECT
                 order_channels.*,
                 channels.title AS channel_title,
-                COALESCE(
-                    order_channels.target_chat_id,
-                    channels.telegram_chat_id,
-                    channels.channel_id
-                ) AS target_channel
+                channels.channel_id AS target_channel
 
             FROM order_channels
 

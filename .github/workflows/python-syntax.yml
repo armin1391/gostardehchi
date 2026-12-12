@@ -40,13 +40,7 @@ jobs:
           python -m pyflakes
           advertising/panel.py
           advertising/cleanup.py
-          advertising/replies.py
           database/database.py
           main.py
-          channels/identity.py
           channels/owner_panel.py
-          admin/partner_channels.py
-          orders/counting.py
-          orders/night.py
-          tests/test_channel_identity.py
           tests/test_republication_views.py

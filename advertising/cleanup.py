@@ -11,7 +11,6 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from database.database import connect
-from channels.identity import channel_display_name
 
 from config import (
     MAIN_CHANNEL_ID,
@@ -493,10 +492,7 @@ def get_order_channels(order_id):
                 order_channels.night_published_at,
                 order_channels.night_delete_at,
 
-                COALESCE(
-                    order_channels.target_chat_id,
-                    channels.channel_id
-                ) AS telegram_channel_id,
+                channels.channel_id AS telegram_channel_id,
                 channels.title AS channel_title,
                 channels.username AS channel_username
 
@@ -953,7 +949,11 @@ def forward_point_to_admin(
         or "کانال بدون نام"
     )
 
-    channel_username = channel_display_name(channel)
+    channel_username = (
+        channel["channel_username"]
+        or channel["telegram_channel_id"]
+        or "نامشخص"
+    )
 
     prompt_text = (
         "📊 ثبت آمار بازدید تبلیغات\n\n"
@@ -2060,9 +2060,7 @@ def delete_channel_publications(
     try:
         channel = db.execute(
             """
-            SELECT
-                oc.target_chat_id AS parent_target_chat_id,
-                c.channel_id AS legacy_channel_id
+            SELECT c.channel_id
             FROM order_channels oc
             JOIN channels c ON c.id = oc.channel_id
             WHERE oc.id = ?
@@ -2072,22 +2070,13 @@ def delete_channel_publications(
     finally:
         db.close()
 
-    if not channel:
+    if not channel or not channel["channel_id"]:
         return False
 
+    target_channel = channel["channel_id"]
     success = True
 
     for publication in get_channel_publications(order_channel_id):
-
-        target_channel = (
-            publication["target_chat_id"]
-            or channel["parent_target_chat_id"]
-            or channel["legacy_channel_id"]
-        )
-
-        if not target_channel:
-            success = False
-            continue
 
         publication_id = publication["id"]
         messages = get_channel_publication_messages(
@@ -2799,7 +2788,7 @@ def get_pending_forwarded_points():
 
                 c.title AS channel_title,
                 c.username AS channel_username,
-                COALESCE(oc.target_chat_id, c.channel_id) AS telegram_channel_id
+                c.channel_id AS telegram_channel_id
 
             FROM order_channels AS oc
 
@@ -2901,7 +2890,11 @@ def resend_forwarded_point(
         or "کانال بدون نام"
     )
 
-    channel_username = channel_display_name(record)
+    channel_username = (
+        record["channel_username"]
+        or record["telegram_channel_id"]
+        or "نامشخص"
+    )
 
     prompt_text = (
         "📊 ثبت آمار بازدید تبلیغات\n\n"
