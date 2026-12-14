@@ -2850,6 +2850,13 @@ def show_admin_panel(bot, chat_id):
 
             [
                 button(
+                    "🚫 مدیریت کاربران",
+                    "ban:open"
+                )
+            ],
+
+            [
+                button(
                     "🔴 خاموش کردن خرید تبلیغات"
                     if is_purchase_enabled()
                     else "🟢 روشن کردن خرید تبلیغات",
