@@ -1725,6 +1725,8 @@ def get_weekly_channel_data(channel_id):
         rows = db.execute("""
             SELECT
 
+                id AS order_channel_id,
+                order_id,
                 views_count,
                 payment_amount,
                 views_recorded_at
@@ -1759,21 +1761,77 @@ def show_weekly_report(
     channel_id=None
 ):
 
-    if channel_id is not None:
+    # ==================================
+    # انتخاب کانال
+    # اگر فقط یک کانال وجود داشته باشد،
+    # گزارش همان کانال مستقیماً نمایش داده می‌شود.
+    # ==================================
 
-        channel = get_channel(channel_id, user_id)
-
-        if not channel:
-            return
-
-        channels = [channel]
-
-    else:
+    if channel_id is None:
 
         channels = [
             c for c in get_owner_channels(user_id)
             if c["status"] != "inactive"
         ]
+
+        if not channels:
+
+            show_screen(
+                bot,
+                {
+                    "message": {
+                        "chat": {"id": chat_id},
+                        "message_id": message_id
+                    }
+                },
+                "📊 گزارش هفتگی\n━━━━━━━━━━━━━━━━━━\n\nکانال فعالی برای نمایش گزارش وجود ندارد.",
+                keyboard([
+                    [button("🔙 بازگشت به پنل", "ownerpanel:home")]
+                ])
+            )
+            return
+
+        if len(channels) > 1:
+
+            rows = [
+                [
+                    button(
+                        f"📢 {channel['channel_link']}",
+                        f"ownerpanel:weekly:{channel['id']}"
+                    )
+                ]
+                for channel in channels
+            ]
+
+            rows.append([
+                button("🔙 بازگشت به پنل", "ownerpanel:home")
+            ])
+
+            show_screen(
+                bot,
+                {
+                    "message": {
+                        "chat": {"id": chat_id},
+                        "message_id": message_id
+                    }
+                },
+                (
+                    "📊 گزارش‌های هفتگی کانال‌ها\n"
+                    "━━━━━━━━━━━━━━━━━━\n\n"
+                    "📢 کانالی را که می‌خواهید گزارش آن را ببینید انتخاب کنید:"
+                ),
+                keyboard(rows)
+            )
+            return
+
+        channel = channels[0]
+
+    else:
+
+        channel = get_channel(channel_id, user_id)
+
+        if not channel:
+            return
 
     week_dates = get_week_dates()
 
@@ -1788,116 +1846,135 @@ def show_weekly_report(
     ]
 
     text = (
-        "📊 گزارش هفتگی عملکرد کانال‌ها\n"
+        "📊 گزارش هفتگی عملکرد کانال\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        f"📢 کانال: {channel['channel_link']}\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
     )
 
-    if not channels:
+    rows = get_weekly_channel_data(channel["id"])
 
-        text += "کانالی برای نمایش گزارش وجود ندارد."
+    daily = {}
 
-    for channel in channels:
+    for date in week_dates:
+        daily[date] = []
 
-        text += (
-            f"📢 {channel['channel_link']}\n"
-            "━━━━━━━━━━━━━━━━━━\n"
+    for row in rows:
+
+        recorded_at = parse_database_datetime(
+            row["views_recorded_at"]
         )
 
-        rows = get_weekly_channel_data(
-            channel["id"]
+        if recorded_at is None:
+            continue
+
+        recorded_date = recorded_at.date()
+
+        if recorded_date not in daily:
+            continue
+
+        daily[recorded_date].append((recorded_at, row))
+
+    total_views = 0
+    total_income = 0
+    total_ads = 0
+
+    today = datetime.now(TEHRAN).date()
+
+    for index, date in enumerate(week_dates):
+
+        name = day_names[index]
+        entries = sorted(
+            daily[date],
+            key=lambda item: (
+                item[0],
+                safe_int(item[1]["order_channel_id"]),
+                safe_int(item[1]["publication_id"])
+                if "publication_id" in item[1].keys()
+                else 0
+            )
         )
 
-        daily = {}
+        if entries:
 
-        for date in week_dates:
-
-            daily[date] = {
-                "views": 0,
-                "income": 0,
-                "count": 0
-            }
-
-        for row in rows:
-
-            recorded_at = parse_database_datetime(
-                row["views_recorded_at"]
+            day_views = sum(
+                safe_int(row["views_count"])
+                for _, row in entries
             )
 
-            if recorded_at is None:
-                continue
-
-            recorded_date = recorded_at.date()
-
-            if recorded_date not in daily:
-                continue
-
-            daily[recorded_date]["views"] += safe_int(
-                row["views_count"]
+            day_income = sum(
+                safe_int(row["payment_amount"])
+                for _, row in entries
             )
 
-            daily[recorded_date]["income"] += safe_int(
-                row["payment_amount"]
+            text += (
+                f"📅 {name}\n"
+                f"📢 تعداد تبلیغات و انتشارها: {len(entries)} عدد\n\n"
             )
 
-            daily[recorded_date]["count"] += 1
+            for ad_index, (_, row) in enumerate(entries, start=1):
 
-        total_views = 0
-        total_income = 0
-
-        today = datetime.now(TEHRAN).date()
-
-        for index, date in enumerate(week_dates):
-
-            name = day_names[index]
-
-            data = daily[date]
-
-            if data["count"] > 0:
-
-                text += (
-                    f"📅 {name}\n"
-                    f"👁 سین ثبت‌شده: {money(data['views'])}\n"
-                    f"💰 درآمد: {money(data['income'])} تومان\n\n"
+                is_republication = (
+                    "publication_id" in row.keys()
                 )
 
-                total_views += data["views"]
-                total_income += data["income"]
-
-            elif date > today:
-
-                text += (
-                    f"📅 {name}\n"
-                    "⏳ هنوز نرسیده\n\n"
-                )
-
-            else:
+                if is_republication:
+                    ad_title = f"🔹 انتشار مجدد {ad_index}"
+                else:
+                    ad_title = f"🔹 تبلیغ {ad_index}"
 
                 text += (
-                    f"📅 {name}\n"
-                    "❌ انجام نشده\n\n"
+                    f"{ad_title}\n"
+                    f"👁 تعداد سین: {money(row['views_count'])}\n"
+                    f"💰 درآمد: {money(row['payment_amount'])} تومان\n\n"
                 )
 
-        text += (
-            "━━━━━━━━━━━━━━━━━━\n"
-            f"👁 مجموع سین این هفته: {money(total_views)}\n"
-            f"💰 درآمد این هفته: {money(total_income)} تومان\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-        )
+            text += (
+                f"📊 مجموع سین روز: {money(day_views)}\n"
+                f"💰 درآمد روز: {money(day_income)} تومان\n\n"
+            )
 
-    rows = []
+            total_ads += len(entries)
+            total_views += day_views
+            total_income += day_income
 
-    if channel_id is not None:
+        elif date > today:
 
-        rows.append([
+            text += (
+                f"📅 {name}\n"
+                "⏳ هنوز نرسیده است.\n\n"
+            )
+
+        else:
+
+            text += (
+                f"📅 {name}\n"
+                "❌ هیچ تبلیغی انجام نشده است.\n\n"
+            )
+
+    text += (
+        "━━━━━━━━━━━━━━━━━━\n"
+        "📈 خلاصه عملکرد این هفته\n\n"
+        f"📢 مجموع تبلیغات و انتشارها: {total_ads} عدد\n"
+        f"👁 مجموع سین ثبت‌شده: {money(total_views)}\n"
+        f"💰 مجموع درآمد این هفته: {money(total_income)} تومان\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "💸 برای دریافت درآمد ثبت‌شده، از قسمت «درخواست برداشت» "
+        "در پنل صاحب کانال اقدام کنید.\n\n"
+        "💎 ممنون از همکاری شما با گسترده‌چی ❤️"
+    )
+
+    rows = [
+        [
             button(
                 "🔙 بازگشت به کانال",
-                f"ownerpanel:detail:{channel_id}"
+                f"ownerpanel:detail:{channel['id']}"
             )
-        ])
-
-    rows.append([
-        button("🔙 بازگشت به پنل", "ownerpanel:home")
-    ])
+        ],
+        [
+            button("🔙 بازگشت به پنل", "ownerpanel:home")
+        ]
+    ]
 
     show_screen(
         bot,
