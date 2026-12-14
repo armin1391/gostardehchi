@@ -11,8 +11,7 @@ from zoneinfo import ZoneInfo
 
 from database.database import (
     connect,
-    permanently_delete_channel,
-    get_channel_republication_view_records
+    permanently_delete_channel
 )
 
 from config import ADMIN_IDS
@@ -1722,6 +1721,8 @@ def get_weekly_channel_data(channel_id):
 
     try:
 
+        # هر تبلیغ اصلی بر اساس زمان واقعی انتشار گزارش می‌شود؛
+        # ثبت‌نشدن سین نباید باعث حذف تبلیغ از گزارش شود.
         rows = db.execute("""
             SELECT
 
@@ -1729,28 +1730,57 @@ def get_weekly_channel_data(channel_id):
                 order_id,
                 views_count,
                 payment_amount,
+                published_at,
                 views_recorded_at
 
             FROM order_channels
 
             WHERE channel_id = ?
 
-            AND views_count IS NOT NULL
+              AND published_at IS NOT NULL
 
-            AND views_recorded_at IS NOT NULL
+            ORDER BY published_at ASC, id ASC
 
         """, (channel_id,)).fetchall()
 
-        # سین خالص انتشارهای مجدد نیز در گزارش هفتگی
-        # نمایش داده می‌شود؛ برای آن درآمد جداگانه نداریم.
-        republication_rows = get_channel_republication_view_records(
-            channel_id
-        )
+        # هر انتشار مجدد نیز یک رویداد مستقل است.
+        # سین افزایشی فقط پس از ثبت مدیریت نمایش داده می‌شود.
+        # انتشار مجدد طبق منطق فعلی درآمد جداگانه ندارد.
+        republication_rows = db.execute("""
+            SELECT
+
+                p.id AS publication_id,
+                p.order_channel_id,
+                oc.order_id,
+
+                CASE
+                    WHEN p.views_count IS NOT NULL
+                    THEN COALESCE(p.views_incremental, 0)
+                    ELSE NULL
+                END AS views_count,
+
+                0 AS payment_amount,
+                p.published_at,
+                p.views_recorded_at
+
+            FROM order_channel_publications p
+
+            INNER JOIN order_channels oc
+                ON oc.id = p.order_channel_id
+
+            WHERE oc.channel_id = ?
+
+              AND p.published_at IS NOT NULL
+
+            ORDER BY p.published_at ASC, p.id ASC
+
+        """, (channel_id,)).fetchall()
 
         return list(rows) + list(republication_rows)
 
     finally:
         db.close()
+
 
 
 def show_weekly_report(
@@ -1852,32 +1882,34 @@ def show_weekly_report(
         "━━━━━━━━━━━━━━━━━━\n\n"
     )
 
-    rows = get_weekly_channel_data(channel["id"])
+    report_rows = get_weekly_channel_data(channel["id"])
 
-    daily = {}
+    daily = {
+        date: []
+        for date in week_dates
+    }
 
-    for date in week_dates:
-        daily[date] = []
+    for row in report_rows:
 
-    for row in rows:
-
-        recorded_at = parse_database_datetime(
-            row["views_recorded_at"]
+        # تاریخ گزارش همیشه تاریخ انتشار است، نه تاریخ ثبت سین.
+        published_at = parse_database_datetime(
+            row["published_at"]
         )
 
-        if recorded_at is None:
+        if published_at is None:
             continue
 
-        recorded_date = recorded_at.date()
+        published_date = published_at.date()
 
-        if recorded_date not in daily:
+        if published_date not in daily:
             continue
 
-        daily[recorded_date].append((recorded_at, row))
+        daily[published_date].append((published_at, row))
 
     total_views = 0
     total_income = 0
     total_ads = 0
+    total_pending_views = 0
 
     today = datetime.now(TEHRAN).date()
 
@@ -1900,11 +1932,19 @@ def show_weekly_report(
             day_views = sum(
                 safe_int(row["views_count"])
                 for _, row in entries
+                if row["views_count"] is not None
             )
 
             day_income = sum(
                 safe_int(row["payment_amount"])
                 for _, row in entries
+                if row["views_count"] is not None
+            )
+
+            day_pending = sum(
+                1
+                for _, row in entries
+                if row["views_count"] is None
             )
 
             text += (
@@ -1923,20 +1963,49 @@ def show_weekly_report(
                 else:
                     ad_title = f"🔹 تبلیغ {ad_index}"
 
-                text += (
-                    f"{ad_title}\n"
-                    f"👁 تعداد سین: {money(row['views_count'])}\n"
-                    f"💰 درآمد: {money(row['payment_amount'])} تومان\n\n"
-                )
+                text += f"{ad_title}\n"
+
+                if row["views_count"] is None:
+
+                    text += (
+                        "👁 سین: ⏳ هنوز توسط مدیریت ثبت نشده است\n"
+                    )
+
+                    if is_republication:
+                        text += (
+                            "💰 درآمد جداگانه: ندارد\n\n"
+                        )
+                    else:
+                        text += (
+                            "💰 درآمد: پس از ثبت سین مشخص می‌شود\n\n"
+                        )
+
+                else:
+
+                    text += (
+                        f"👁 تعداد سین: {money(row['views_count'])}\n"
+                    )
+
+                    if is_republication:
+                        text += (
+                            f"📈 سین خالص این انتشار: {money(row['views_count'])}\n"
+                            "💰 درآمد جداگانه: ندارد\n\n"
+                        )
+                    else:
+                        text += (
+                            f"💰 درآمد: {money(row['payment_amount'])} تومان\n\n"
+                        )
 
             text += (
-                f"📊 مجموع سین روز: {money(day_views)}\n"
-                f"💰 درآمد روز: {money(day_income)} تومان\n\n"
+                f"📊 مجموع سین ثبت‌شده روز: {money(day_views)}\n"
+                f"💰 درآمد ثبت‌شده روز: {money(day_income)} تومان\n"
+                f"⏳ انتشارهای در انتظار ثبت سین: {day_pending} عدد\n\n"
             )
 
             total_ads += len(entries)
             total_views += day_views
             total_income += day_income
+            total_pending_views += day_pending
 
         elif date > today:
 
@@ -1957,7 +2026,8 @@ def show_weekly_report(
         "📈 خلاصه عملکرد این هفته\n\n"
         f"📢 مجموع تبلیغات و انتشارها: {total_ads} عدد\n"
         f"👁 مجموع سین ثبت‌شده: {money(total_views)}\n"
-        f"💰 مجموع درآمد این هفته: {money(total_income)} تومان\n"
+        f"💰 مجموع درآمد ثبت‌شده: {money(total_income)} تومان\n"
+        f"⏳ انتشارهای در انتظار ثبت سین: {total_pending_views} عدد\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "💸 برای دریافت درآمد ثبت‌شده، از قسمت «درخواست برداشت» "
         "در پنل صاحب کانال اقدام کنید.\n\n"
