@@ -8,6 +8,7 @@ import logging
 import re
 import broadcast
 import force_join
+from admin import ban_manager
 
 from api import BaleAPI
 
@@ -840,6 +841,14 @@ def handle_message(message):
     if chat_id is None or user_id is None:
         return
 
+    # کاربران بن‌شده بدون هیچ پاسخی مسدود می‌شوند.
+    if ban_manager.is_banned(user_id):
+        return
+
+    # دریافت پیام‌های در انتظار مدیرت بن
+    if ban_manager.handle_message(bot, message):
+        return
+
     # =================================
     # سیستم همگانی
     # =================================
@@ -1158,6 +1167,14 @@ def handle_callback(callback):
     if chat_id is None or user_id is None:
         return
 
+    # کاربران بن‌شده حتی از طریق دکمه‌های قدیمی هم دسترسی ندارند.
+    if ban_manager.is_banned(user_id):
+        return
+
+    if data.startswith("ban:"):
+        ban_manager.handle_callback(bot, callback)
+        return
+
     # =================================
     # سیستم همگانی
     # =================================
@@ -1434,6 +1451,9 @@ def main():
     logger.info("Starting GostardeChi...")
 
     init_db()
+
+    # ساخت جدول‌های سیستم مسدودسازی کاربران
+    ban_manager.ensure_tables()
 
     # ساخت جدول‌های موردنیاز پنل صاحب کانال
     owner_panel.ensure_tables()
