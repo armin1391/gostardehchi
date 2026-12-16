@@ -787,12 +787,12 @@ def submit_channel(bot, user_id, chat_id, data):
     with connect() as db:
 
         duplicate = db.execute("""
-            SELECT id
+            SELECT id, status
             FROM channels
             WHERE channel_id = ?
         """, (link,)).fetchone()
 
-        if duplicate:
+        if duplicate and duplicate["status"] != "rejected":
 
             send_step(
                 bot,
@@ -804,32 +804,76 @@ def submit_channel(bot, user_id, chat_id, data):
 
             return
 
-        cursor = db.execute("""
-            INSERT INTO channels (
-                owner_id,
-                channel_id,
-                channel_link,
-                average_views,
-                members,
+        if duplicate:
+
+            result = db.execute("""
+                UPDATE channels
+                SET
+                    owner_id = ?,
+                    channel_link = ?,
+                    average_views = ?,
+                    members = ?,
+                    daily_capacity = ?,
+                    weekly_capacity = ?,
+                    holidays = ?,
+                    status = 'pending',
+                    submitted_at = CURRENT_TIMESTAMP,
+                    approved_at = NULL
+                WHERE id = ?
+                  AND status = 'rejected'
+            """, (
+                user_id,
+                link,
+                data["average_views"],
+                data["members"],
                 daily_capacity,
                 weekly_capacity,
-                holidays,
-                status,
-                submitted_at
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
-        """, (
-            user_id,
-            link,
-            link,
-            data["average_views"],
-            data["members"],
-            daily_capacity,
-            weekly_capacity,
-            json.dumps(holidays)
-        ))
+                json.dumps(holidays),
+                duplicate["id"]
+            ))
 
-        channel_id = cursor.lastrowid
+            if result.rowcount != 1:
+
+                send_step(
+                    bot,
+                    chat_id,
+                    "❌ وضعیت درخواست تغییر کرده؛ لطفاً دوباره تلاش کن."
+                )
+
+                delete_state(user_id)
+
+                return
+
+            channel_id = duplicate["id"]
+
+        else:
+
+            cursor = db.execute("""
+                INSERT INTO channels (
+                    owner_id,
+                    channel_id,
+                    channel_link,
+                    average_views,
+                    members,
+                    daily_capacity,
+                    weekly_capacity,
+                    holidays,
+                    status,
+                    submitted_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP)
+            """, (
+                user_id,
+                link,
+                link,
+                data["average_views"],
+                data["members"],
+                daily_capacity,
+                weekly_capacity,
+                json.dumps(holidays)
+            ))
+
+            channel_id = cursor.lastrowid
 
     delete_state(user_id)
 
